@@ -1,15 +1,18 @@
 -- Juego base: aceptar un lote, juntar basura, clasificarla en contenedores y vender.
--- shortcut: el mapa se arma por código al darle Play y el progreso no se guarda; pasar a modelos reales y DataStore cuando el juego esté publicado.
+-- El mapa vive en Workspace.Mapa (ver ServerStorage.Mapa); acá solo se le agrega el comportamiento.
+-- shortcut: el progreso no se guarda; pasar a DataStore cuando el juego esté publicado.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
 local Items = require(ReplicatedStorage.Shared.Items)
 local Models = require(ReplicatedStorage.Shared.Models)
+local Mapa = require(ServerStorage.Mapa)
+local part, label, prompt = Mapa.part, Mapa.label, Mapa.prompt
 
 local START_CAPACITY = 10
 local UPGRADE_STEP = 5
 local TRASH_PER_LOT = 12
 local LOT_BONUS = 10
-local LOTS = { Vector3.new(-60, 0, 60), Vector3.new(0, 0, 60), Vector3.new(60, 0, 60) }
 
 local notifyEvent = Instance.new("RemoteEvent")
 notifyEvent.Name = "Notify"
@@ -19,46 +22,13 @@ local function notify(player, msg)
 	notifyEvent:FireClient(player, msg)
 end
 
-local function part(props)
-	local p = Instance.new("Part")
-	p.Anchored = true
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	for k, v in props do
-		p[k] = v
+-- Busca el ProximityPrompt de una pieza del mapa (puede estar en una pieza hija).
+local function onPrompt(name, inst, handler)
+	local pp = inst and inst:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if not pp then
+		return warn("Falta el ProximityPrompt de", name, "en Workspace.Mapa")
 	end
-	if not props.Parent then
-		p.Parent = workspace
-	end
-	return p
-end
-
-local function label(parent, text, alwaysOnTop)
-	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(220, 50)
-	bb.StudsOffset = Vector3.new(0, parent.Size.Y / 2 + 2, 0)
-	bb.AlwaysOnTop = alwaysOnTop or false
-	local t = Instance.new("TextLabel")
-	t.Size = UDim2.fromScale(1, 1)
-	t.BackgroundTransparency = 1
-	t.Text = text
-	t.TextScaled = true
-	t.Font = Enum.Font.GothamBold
-	t.TextColor3 = Color3.new(1, 1, 1)
-	t.TextStrokeTransparency = 0.3
-	t.Parent = bb
-	bb.Parent = parent
-end
-
-local function prompt(parent, action, object)
-	local pp = Instance.new("ProximityPrompt")
-	pp.ActionText = action
-	pp.ObjectText = object or ""
-	pp.HoldDuration = 0
-	pp.RequiresLineOfSight = false
-	pp.MaxActivationDistance = 10
-	pp.Parent = parent
-	return pp
+	pp.Triggered:Connect(handler)
 end
 
 ---------------------------------------------------------------- estado de jugadores
@@ -108,33 +78,13 @@ end
 
 ---------------------------------------------------------------- mapa
 
-if not workspace:FindFirstChild("Baseplate") then
-	part({ Name = "Suelo", Size = Vector3.new(512, 2, 512), Position = Vector3.new(0, -1, 0), Color = Color3.fromRGB(90, 140, 70), Material = Enum.Material.Grass })
-end
-if not workspace:FindFirstChildWhichIsA("SpawnLocation", true) then
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Anchored = true
-	spawn.Size = Vector3.new(8, 1, 8)
-	spawn.Position = Vector3.new(0, 0.5, 0)
-	spawn.Parent = workspace
-end
-
-local center = Instance.new("Folder")
-center.Name = "CentroDeReciclaje"
-center.Parent = workspace
-
-part({ Name = "Piso", Size = Vector3.new(64, 0.2, 44), Position = Vector3.new(0, 0.1, -50), Color = Color3.fromRGB(120, 120, 125), Material = Enum.Material.Concrete, Parent = center })
-local wall = part({ Name = "Pared", Size = Vector3.new(64, 12, 1), Position = Vector3.new(0, 6, -72), Color = Color3.fromRGB(60, 110, 70), Parent = center })
-label(wall, "♻ Centro de Reciclaje")
+local map = Mapa.build()
+local center = map.CentroDeReciclaje
 
 -- Contenedores: cada uno recibe el siguiente objeto de la bolsa.
-for i, key in Items.Order do
+for _, key in Items.Order do
 	local info = Items.Types[key]
-	local model, bin = Models.bin(key, info)
-	model:PivotTo(CFrame.new(-27 + i * 11, 0.2, -62))
-	model.Parent = center
-	label(bin, info.label)
-	prompt(bin, "Tirar siguiente", "Contenedor de " .. info.label).Triggered:Connect(function(player)
+	onPrompt("Contenedor_" .. key, center:FindFirstChild("Contenedor_" .. key), function(player)
 		local s = state[player]
 		local item = table.remove(s.bag, 1)
 		if not item then
@@ -150,9 +100,7 @@ for i, key in Items.Order do
 	end)
 end
 
-local sell = part({ Name = "Venta", Size = Vector3.new(5, 4, 5), Position = Vector3.new(-24, 2, -36), Color = Color3.fromRGB(50, 200, 90), Parent = center })
-label(sell, "💲 Vender")
-prompt(sell, "Vender clasificado", "Venta en línea").Triggered:Connect(function(player)
+onPrompt("Venta", center:FindFirstChild("Venta"), function(player)
 	local s = state[player]
 	local total = 0
 	for _, key in Items.Order do
@@ -167,9 +115,7 @@ prompt(sell, "Vender clasificado", "Venta en línea").Triggered:Connect(function
 	sync(player)
 end)
 
-local upgrade = part({ Name = "Mejoras", Size = Vector3.new(5, 4, 5), Position = Vector3.new(24, 2, -36), Color = Color3.fromRGB(60, 120, 220), Parent = center })
-label(upgrade, "⬆ Mochila más grande")
-prompt(upgrade, "Mejorar mochila", "+" .. UPGRADE_STEP .. " de capacidad").Triggered:Connect(function(player)
+onPrompt("Mejoras", center:FindFirstChild("Mejoras"), function(player)
 	local s = state[player]
 	local cost = (s.capacity - 5) * 10
 	if s.money.Value < cost then
@@ -187,9 +133,16 @@ end)
 local lotOwner = {} -- índice -> player
 local lotFolder = {} -- índice -> Folder con la basura
 
-for i, pos in LOTS do
-	part({ Name = "Lote" .. i, Size = Vector3.new(30, 0.2, 30), Position = pos + Vector3.new(0, 0.1, 0), Color = Color3.fromRGB(110, 85, 60), Material = Enum.Material.Ground })
+-- Cada pieza dentro de Mapa.Lotes es un lote; se pueden mover, agrandar o agregar más a mano.
+local LOTS = {}
+for _, lot in map.Lotes:GetChildren() do
+	if lot:IsA("BasePart") then
+		table.insert(LOTS, lot)
+	end
 end
+table.sort(LOTS, function(a, b)
+	return a.Name < b.Name
+end)
 
 local function freeLot(i)
 	local owner = lotOwner[i]
@@ -226,7 +179,7 @@ local function acceptLot(player)
 	folder.Parent = workspace
 	lotFolder[free] = folder
 
-	local sign = part({ Name = "Cartel", Size = Vector3.new(1, 1, 1), Transparency = 1, CanCollide = false, Position = LOTS[free] + Vector3.new(0, 6, 0), Parent = folder })
+	local sign = part({ Name = "Cartel", Size = Vector3.new(1, 1, 1), Transparency = 1, CanCollide = false, Position = LOTS[free].Position + Vector3.new(0, 6, 0), Parent = folder })
 	label(sign, "📦 Lote de " .. player.DisplayName, true)
 
 	local remaining = TRASH_PER_LOT
@@ -234,8 +187,10 @@ local function acceptLot(player)
 		local obj = Items.Objects[math.random(#Items.Objects)]
 		local p = Items.build(obj)
 		p.Name = obj.name
-		local pos = LOTS[free] + Vector3.new(math.random(-13, 13), Items.sizeOf(p).Y / 2 + 0.2, math.random(-13, 13))
-		p:PivotTo(CFrame.new(pos) * CFrame.Angles(0, math.random() * math.pi * 2, 0))
+		local lot = LOTS[free]
+		local spread = lot.Size - Vector3.new(4, 0, 4) -- margen para que no queden en el borde
+		local offset = Vector3.new((math.random() - 0.5) * spread.X, lot.Size.Y / 2 + Items.sizeOf(p).Y / 2 + 0.1, (math.random() - 0.5) * spread.Z)
+		p:PivotTo(lot.CFrame * CFrame.new(offset) * CFrame.Angles(0, math.random() * math.pi * 2, 0))
 		p.Parent = folder
 		local promptParent = if p:IsA("Model") then p:FindFirstChildWhichIsA("BasePart", true) else p
 		prompt(promptParent, "Recoger", obj.name).Triggered:Connect(function(who)
@@ -259,9 +214,7 @@ local function acceptLot(player)
 	notify(player, "Lote asignado. Seguí el cartel 📦 y juntá toda la basura.")
 end
 
-local board = part({ Name = "Pedidos", Size = Vector3.new(8, 6, 1), Position = Vector3.new(0, 3, -30), Color = Color3.fromRGB(240, 240, 230), Parent = center })
-label(board, "📋 Pedidos de lotes")
-prompt(board, "Aceptar lote", "Pedidos de vecinos").Triggered:Connect(acceptLot)
+onPrompt("Pedidos", center:FindFirstChild("Pedidos"), acceptLot)
 
 ---------------------------------------------------------------- entrada/salida
 

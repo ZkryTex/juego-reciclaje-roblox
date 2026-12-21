@@ -18,19 +18,21 @@ El HUD (abajo a la izquierda) muestra la mochila, una vista 3D giratoria del sig
 default.project.json         mapeo de Rojo
 src/shared/Items.luau        -> ReplicatedStorage.Shared.Items: materiales, precios, objetos (forma/colores/ID de modelo), build()/sizeOf()
 src/shared/Models.luau       -> ReplicatedStorage.Shared.Models: modelos armados con piezas (basura, contenedores, mochilas)
-src/server/Main.server.luau  -> ServerScriptService.Server.Main: arma el mapa por código al dar Play, lotes, prompts, economía
+src/server/Main.server.luau  -> ServerScriptService.Server.Main: comportamiento (prompts, lotes, economía, mochila) sobre el mapa existente
 src/client/Hud.client.luau   -> StarterPlayerScripts.Client.Hud: HUD, vista previa 3D, avisos
 src/tools/Importar.luau      -> ServerStorage.Importar: importa los modelos de la Creator Store
+src/tools/Mapa.luau          -> ServerStorage.Mapa: arma Workspace.Mapa (centro, contenedores, venta, mejoras, pedidos, lotes)
 ```
 
 - Para cambiar el juego hay que editar los archivos y Rojo los sincroniza con Studio (`rojo serve`, puerto 34872). No hay que editar scripts dentro de Studio.
 - El estado de cada jugador vive solo en el servidor (tabla `state`). Se replica al cliente con **atributos del Player** (`BagCount`, `Capacity`, `NextItem`, `Sorted_<Tipo>`) y los avisos van por el RemoteEvent `ReplicatedStorage.Notify`.
 - La plata está en `leaderstats.Dinero`.
+- **Mapa editable**: `require(game.ServerStorage.Mapa).build()` en la barra de comandos arma `Workspace.Mapa` en modo edición y queda guardado en el lugar, para editarlo a mano. El servidor busca las piezas **por nombre** (`Mapa.CentroDeReciclaje.{Contenedor_<Tipo>, Venta, Mejoras, Pedidos}`, cada una con su ProximityPrompt, y cada BasePart dentro de `Mapa.Lotes` es un lote). Si no hay `Workspace.Mapa`, lo arma al darle Play. No hay que renombrar esas piezas ni borrarles el prompt.
 - **Modelos 3D**: los IDs están en `Items.Objects[].asset`. Se importan una vez desde la barra de comandos de Studio con `require(game.ServerStorage.Importar)()`, que los guarda en `ReplicatedStorage.Modelos` (en el archivo del lugar, no en el repo) y les borra cualquier script. Si falta un modelo importado, `Items.build` arma uno con piezas (`Models.trash`, según `shape`). Los contenedores y las mochilas son siempre de `Models.luau`.
 
 ## Limitaciones actuales (atajos a propósito)
 
-- El mapa (piso, tablero, venta, mejoras) son bloques simples creados por código; en modo edición se ve vacío.
+- El piso, el tablero, la venta y las mejoras siguen siendo bloques simples (se pueden reemplazar a mano si conservan el nombre y el prompt).
 - Los modelos con piezas y la mochila en la espalda todavía no se probaron en Studio.
 - El progreso no se guarda (falta DataStore, que necesita el juego publicado).
 - No se probó con varios jugadores a la vez.

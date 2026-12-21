@@ -112,6 +112,7 @@ end
 function Models.bin(key, info)
 	local m = newModel("Contenedor_" .. key)
 	local body = add(m, Vector3.new(5, 4.5, 4.5), CFrame.new(0, 2.35, 0), info.color, if key == "Metal" then Enum.Material.DiamondPlate else Enum.Material.Plastic)
+	body.Name = "Cuerpo"
 	local lid = info.color:Lerp(Color3.new(0, 0, 0), 0.3)
 	add(m, Vector3.new(5.3, 0.4, 4.8), CFrame.new(0, 4.8, 0), lid, Enum.Material.Plastic)
 	add(m, Vector3.new(3, 0.05, 0.6), CFrame.new(0, 5.02, 1), Color3.fromRGB(20, 20, 20)) -- ranura

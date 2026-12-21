@@ -6,7 +6,8 @@
       "Shared": { "$path": "src/shared" }
     },
     "ServerStorage": {
-      "Importar": { "$path": "src/tools/Importar.luau" }
+      "Importar": { "$path": "src/tools/Importar.luau" },
+      "Mapa": { "$path": "src/tools/Mapa.luau" }
     },
     "ServerScriptService": {
       "Server": { "$path": "src/server" }
