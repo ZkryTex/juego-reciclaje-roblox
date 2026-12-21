@@ -1,5 +1,16 @@
--- Materiales reciclables y los objetos de basura que aparecen en los lotes.
+-- Materiales reciclables y la basura que aparece en los lotes.
+--
+-- La basura sale de la carpeta ReplicatedStorage.Basura, con una subcarpeta por material:
+--     Basura/Plastico, Basura/Vidrio, Basura/Metal, Basura/Carton
+-- Cada Model (o Part) adentro es un tipo de basura: su NOMBRE es el que ve el jugador y la SUBCARPETA
+-- decide en qué contenedor va. Para agregar uno, se arrastra a la subcarpeta; para cambiarlo, se reemplaza.
+-- Al aparecer se le borran los scripts, se ancla y se escala para que su lado más largo mida
+-- el atributo "Tamano" (número, opcional; si no está, 2.5 studs).
+-- Si la carpeta no existe, se arma con los 40 ejemplos de DEFAULTS (10 por material).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Models = require(script.Parent.Models)
+
+local DEFAULT_SIZE = 2.5
 
 local Items = {
 	Order = { "Plastico", "Vidrio", "Metal", "Carton" },
@@ -10,42 +21,140 @@ local Items = {
 		Metal = { label = "Metal", price = 6, color = Color3.fromRGB(150, 150, 165), material = Enum.Material.Metal },
 		Carton = { label = "Cartón", price = 2, color = Color3.fromRGB(170, 120, 70), material = Enum.Material.SmoothPlastic },
 	},
+}
 
-	-- asset: ID del modelo en la Creator Store (lo importa ServerStorage.Importar).
-	-- shape/color/cap/transparency: cómo se arma con piezas si no hay modelo importado (ver Models.luau).
-	Objects = {
-		{ name = "Botella de plástico", type = "Plastico", size = Vector3.new(0.8, 1.8, 0.8), asset = 3448954852,
-			shape = "bottle", color = Color3.fromRGB(150, 200, 240), transparency = 0.35, cap = Color3.fromRGB(30, 90, 200) },
-		{ name = "Bidón", type = "Plastico", size = Vector3.new(1.6, 2, 1.2), asset = 8610213070,
-			shape = "jug", color = Color3.fromRGB(235, 235, 225), cap = Color3.fromRGB(220, 60, 50) },
-		{ name = "Botella de vidrio", type = "Vidrio", size = Vector3.new(0.7, 2, 0.7), asset = 2930531104,
-			shape = "bottle", color = Color3.fromRGB(40, 130, 60), transparency = 0.25 },
-		{ name = "Frasco", type = "Vidrio", size = Vector3.new(1, 1.2, 1), asset = 5223063422,
-			shape = "jar", color = Color3.fromRGB(200, 230, 230), transparency = 0.4, cap = Color3.fromRGB(200, 170, 60) },
-		{ name = "Lata", type = "Metal", size = Vector3.new(0.7, 1.2, 0.7), asset = 10464303635,
-			shape = "can", color = Color3.fromRGB(200, 40, 40) },
-		{ name = "Chatarra", type = "Metal", size = Vector3.new(2, 0.8, 1.4), asset = 2797564831,
-			shape = "scrap", color = Color3.fromRGB(125, 80, 55) },
-		{ name = "Caja de cartón", type = "Carton", size = Vector3.new(2, 1.6, 2), asset = 10015934874,
-			shape = "box", color = Color3.fromRGB(180, 135, 85) },
-		{ name = "Diario viejo", type = "Carton", size = Vector3.new(1.6, 0.4, 1.2), asset = 13773490307,
-			shape = "paper", color = Color3.fromRGB(215, 210, 195) },
+local function rgb(r, g, b)
+	return Color3.fromRGB(r, g, b)
+end
+local V = Vector3.new
+
+-- Ejemplos armados con piezas (forma en Models.luau). Solo se usan para crear la carpeta la primera vez.
+local DEFAULTS = {
+	Plastico = {
+		{ name = "Botella de agua", shape = "bottle", size = V(0.8, 2, 0.8), color = rgb(150, 200, 240), transparency = 0.35, cap = rgb(30, 90, 200) },
+		{ name = "Botella de gaseosa", shape = "bottle", size = V(1, 2.4, 1), color = rgb(60, 160, 80), transparency = 0.3, cap = rgb(220, 50, 50) },
+		{ name = "Bidón", shape = "jug", size = V(1.6, 2, 1.2), color = rgb(235, 235, 225), cap = rgb(220, 60, 50) },
+		{ name = "Balde roto", shape = "bucket", size = V(1.8, 1.6, 1.8), color = rgb(210, 50, 50) },
+		{ name = "Vaso descartable", shape = "cup", size = V(0.9, 1.2, 0.9), color = rgb(245, 245, 245) },
+		{ name = "Envase de yogur", shape = "cup", size = V(0.8, 1, 0.8), color = rgb(240, 170, 190), cap = rgb(200, 200, 210) },
+		{ name = "Frasco de shampoo", shape = "bottle", size = V(0.9, 1.8, 0.9), color = rgb(150, 90, 190), cap = rgb(245, 245, 245) },
+		{ name = "Bolsa plástica", shape = "bag", size = V(1.6, 1, 1.4), color = rgb(245, 245, 240), transparency = 0.2 },
+		{ name = "Bandeja de plástico", shape = "flat", size = V(2, 0.3, 1.4), color = rgb(40, 40, 45) },
+		{ name = "Pelota pinchada", shape = "ball", size = V(1.4, 1.1, 1.4), color = rgb(250, 210, 40), cap = rgb(40, 120, 220) },
+	},
+	Vidrio = {
+		{ name = "Botella verde", shape = "bottle", size = V(0.7, 2, 0.7), color = rgb(40, 130, 60), transparency = 0.25 },
+		{ name = "Botella de cerveza", shape = "bottle", size = V(0.7, 1.8, 0.7), color = rgb(120, 70, 30), transparency = 0.2 },
+		{ name = "Botella de vino", shape = "bottle", size = V(0.8, 2.6, 0.8), color = rgb(30, 70, 40), transparency = 0.15 },
+		{ name = "Frasco", shape = "jar", size = V(1, 1.2, 1), color = rgb(200, 230, 230), transparency = 0.4, cap = rgb(200, 170, 60) },
+		{ name = "Frasco de mermelada", shape = "jar", size = V(0.9, 1, 0.9), color = rgb(200, 70, 90), transparency = 0.25, cap = rgb(230, 230, 230) },
+		{ name = "Vaso de vidrio", shape = "cup", size = V(0.8, 1.1, 0.8), color = rgb(210, 235, 240), transparency = 0.5 },
+		{ name = "Florero", shape = "bottle", size = V(1.2, 2, 1.2), color = rgb(60, 110, 200), transparency = 0.3 },
+		{ name = "Frasco de perfume", shape = "jar", size = V(0.7, 0.9, 0.7), color = rgb(240, 150, 200), transparency = 0.3, cap = rgb(210, 180, 70) },
+		{ name = "Vidrio roto", shape = "shards", size = V(1.6, 0.6, 1.4), color = rgb(190, 225, 230), transparency = 0.4 },
+		{ name = "Botella de leche", shape = "bottle", size = V(0.9, 2.1, 0.9), color = rgb(240, 240, 240), transparency = 0.2, cap = rgb(40, 100, 200) },
+	},
+	Metal = {
+		{ name = "Lata de gaseosa", shape = "can", size = V(0.7, 1.2, 0.7), color = rgb(200, 40, 40) },
+		{ name = "Lata de energizante", shape = "can", size = V(0.6, 1.4, 0.6), color = rgb(40, 90, 200) },
+		{ name = "Lata de conserva", shape = "can", size = V(0.9, 1.1, 0.9), color = rgb(190, 190, 195) },
+		{ name = "Lata de pintura", shape = "bucket", size = V(1.3, 1.4, 1.3), color = rgb(200, 200, 205), cap = rgb(60, 140, 220) },
+		{ name = "Olla vieja", shape = "bucket", size = V(1.8, 1.2, 1.8), color = rgb(120, 120, 125) },
+		{ name = "Sartén", shape = "pan", size = V(2.4, 0.3, 1.4), color = rgb(45, 45, 50) },
+		{ name = "Caño oxidado", shape = "pipe", size = V(3, 0.5, 0.5), color = rgb(130, 80, 50), mat = "CorrodedMetal" },
+		{ name = "Chapa", shape = "flat", size = V(2.2, 0.2, 1.6), color = rgb(140, 145, 150), mat = "CorrodedMetal" },
+		{ name = "Chatarra", shape = "scrap", size = V(2, 0.8, 1.4), color = rgb(125, 80, 55) },
+		{ name = "Aerosol", shape = "can", size = V(0.6, 1.6, 0.6), color = rgb(240, 130, 30) },
+	},
+	Carton = {
+		{ name = "Caja chica", shape = "box", size = V(1.4, 1.2, 1.4), color = rgb(180, 135, 85) },
+		{ name = "Caja grande", shape = "box", size = V(2.4, 2, 2.4), color = rgb(170, 125, 75) },
+		{ name = "Caja de pizza", shape = "flat", size = V(2.2, 0.35, 2.2), color = rgb(200, 160, 110), mat = "Cardboard" },
+		{ name = "Diario viejo", shape = "paper", size = V(1.6, 0.4, 1.2), color = rgb(215, 210, 195) },
+		{ name = "Revista", shape = "paper", size = V(1.2, 0.3, 1), color = rgb(230, 120, 150) },
+		{ name = "Maple de huevos", shape = "eggs", size = V(1.8, 0.5, 1.2), color = rgb(200, 190, 170), mat = "Cardboard" },
+		{ name = "Tubo de cartón", shape = "pipe", size = V(2, 0.5, 0.5), color = rgb(175, 130, 80), mat = "Cardboard" },
+		{ name = "Bolsa de papel", shape = "box", size = V(1.2, 1.6, 0.8), color = rgb(205, 165, 115) },
+		{ name = "Caja de cereal", shape = "box", size = V(1.4, 2, 0.5), color = rgb(230, 180, 40) },
+		{ name = "Cartón aplastado", shape = "flat", size = V(2.4, 0.15, 1.8), color = rgb(170, 125, 75), mat = "Cardboard" },
 	},
 }
 
--- Crea el objeto visible: el modelo importado si existe, si no uno armado con piezas.
-function Items.build(obj)
-	local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Modelos")
-	local template = folder and folder:FindFirstChild(obj.name)
-	if template then
-		return template:Clone()
+-- Devuelve la carpeta Basura. Con create = true, si no existe la arma con los ejemplos.
+function Items.folder(create)
+	local root = ReplicatedStorage:FindFirstChild("Basura")
+	if root or not create then
+		return root
 	end
-	return Models.trash(obj, Items.Types[obj.type].material)
+	root = Instance.new("Folder")
+	root.Name = "Basura"
+	for _, key in Items.Order do
+		local sub = Instance.new("Folder")
+		sub.Name = key
+		for _, def in DEFAULTS[key] do
+			local m = Models.trash(def, Items.Types[key].material)
+			m:SetAttribute("Tamano", math.max(def.size.X, def.size.Y, def.size.Z))
+			m.Parent = sub
+		end
+		sub.Parent = root
+	end
+	root.Parent = ReplicatedStorage
+	return root
 end
 
--- Tamaño del objeto creado por build (Model o Part).
-function Items.sizeOf(inst)
-	return if inst:IsA("Model") then inst:GetExtentsSize() else inst.Size
+-- Lista de toda la basura disponible: { name, type, template }.
+function Items.list()
+	local out = {}
+	local root = Items.folder(false)
+	for _, key in Items.Order do
+		local sub = root and root:FindFirstChild(key)
+		for _, t in if sub then sub:GetChildren() else {} do
+			if t:IsA("BasePart") or (t:IsA("Model") and t:FindFirstChildWhichIsA("BasePart", true)) then
+				table.insert(out, { name = t.Name, type = key, template = t })
+			end
+		end
+	end
+	return out
+end
+
+function Items.find(typeKey, name)
+	local root = Items.folder(false)
+	local sub = root and root:FindFirstChild(typeKey)
+	local t = sub and sub:FindFirstChild(name)
+	return t and { name = name, type = typeKey, template = t }
+end
+
+-- Crea una copia lista para usar: sin scripts, anclada, sin colisión y del tamaño indicado.
+function Items.build(entry)
+	local copy = entry.template:Clone()
+	local m = copy
+	if copy:IsA("BasePart") then
+		m = Instance.new("Model")
+		copy.Parent = m
+	end
+	m.Name = entry.name
+	for _, d in m:GetDescendants() do
+		if d:IsA("LuaSourceContainer") then
+			d:Destroy() -- los modelos de la Creator Store pueden traer scripts maliciosos
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+		end
+	end
+	local cf, size = m:GetBoundingBox()
+	local longest = math.max(size.X, size.Y, size.Z)
+	local target = entry.template:GetAttribute("Tamano") or DEFAULT_SIZE
+	if longest > 0 and math.abs(longest - target) > 0.01 then
+		m:ScaleTo(m:GetScale() * target / longest)
+		cf = m:GetBoundingBox()
+	end
+	m.WorldPivot = cf
+	return m
+end
+
+-- Tamaño del objeto creado por build.
+function Items.sizeOf(m)
+	return m:GetExtentsSize()
 end
 
 return Items

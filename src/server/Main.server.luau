@@ -40,6 +40,7 @@ local function sync(player)
 	player:SetAttribute("BagCount", #s.bag)
 	player:SetAttribute("Capacity", s.capacity)
 	player:SetAttribute("NextItem", s.bag[1] and s.bag[1].name or "")
+	player:SetAttribute("NextType", s.bag[1] and s.bag[1].type or "")
 	player:SetAttribute("ToolName", Models.TOOLS[s.tool].name)
 	player:SetAttribute("ToolLevel", s.tool)
 	player:SetAttribute("PackLevel", s.pack)
@@ -97,6 +98,7 @@ end
 
 ---------------------------------------------------------------- mapa y lotes
 
+Items.folder(true) -- carpeta ReplicatedStorage.Basura (si no existe, con los ejemplos)
 local map = Mapa.build()
 local center = map.CentroDeReciclaje
 local route = map:FindFirstChild("Ruta")
@@ -189,7 +191,7 @@ local function collect(player, lot, first)
 	end
 
 	for _, m in picked do
-		table.insert(s.bag, Items.Objects[m:GetAttribute("ObjIndex")])
+		table.insert(s.bag, { name = m:GetAttribute("TrashName"), type = m:GetAttribute("TrashType") })
 		m:Destroy()
 	end
 	sync(player)
@@ -199,11 +201,14 @@ local function collect(player, lot, first)
 end
 
 local function spawnTrash(player, lot)
-	local idx = math.random(#Items.Objects)
-	local obj = Items.Objects[idx]
+	local all = Items.list()
+	if #all == 0 then
+		return warn("La carpeta ReplicatedStorage.Basura no tiene modelos")
+	end
+	local obj = all[math.random(#all)] -- al azar entre toda la basura de todas las subcarpetas
 	local p = Items.build(obj)
-	p.Name = obj.name
-	p:SetAttribute("ObjIndex", idx)
+	p:SetAttribute("TrashName", obj.name)
+	p:SetAttribute("TrashType", obj.type)
 	local g = lot.ground
 	local spread = g.Size - Vector3.new(6, 0, 6) -- margen para que no queden en el borde
 	local offset = Vector3.new((math.random() - 0.5) * spread.X, g.Size.Y / 2 + Items.sizeOf(p).Y / 2 + 0.1, (math.random() - 0.5) * spread.Z)

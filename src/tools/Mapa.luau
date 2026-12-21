@@ -131,6 +131,7 @@ function Mapa.build()
 		return existing
 	end
 	local part, label, prompt = Mapa.part, Mapa.label, Mapa.prompt
+	Items.folder(true) -- la carpeta de basura también queda guardada en el lugar
 	local rng = Random.new(42) -- misma decoración cada vez que se arma
 
 	local map = Instance.new("Folder")

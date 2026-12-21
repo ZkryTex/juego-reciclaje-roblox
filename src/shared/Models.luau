@@ -99,9 +99,74 @@ function Trash.paper(m, s, o)
 	add(m, Vector3.new(s.X * 0.7, 0.02, s.Z * 0.15), CFrame.new(0, s.Y / 2 + 0.01, -s.Z * 0.25), Color3.fromRGB(40, 40, 40)) -- titular
 end
 
+-- Vaso o envase: cilindro con borde.
+function Trash.cup(m, s, o, material)
+	cyl(m, s.Y * 0.92, s.X * 0.9, Vector3.new(0, -s.Y * 0.04, 0), o.color, material).Transparency = o.transparency or 0
+	cyl(m, s.Y * 0.08, s.X, Vector3.new(0, s.Y * 0.46, 0), o.cap or o.color, material).Transparency = o.transparency or 0
+end
+
+-- Balde u olla: cuerpo, borde y manija.
+function Trash.bucket(m, s, o, material)
+	cyl(m, s.Y * 0.85, s.X * 0.9, Vector3.new(0, -s.Y * 0.075, 0), o.color, material)
+	cyl(m, s.Y * 0.1, s.X, Vector3.new(0, s.Y * 0.4, 0), o.cap or o.color, material)
+	add(m, Vector3.new(s.X * 0.9, 0.12, 0.12), CFrame.new(0, s.Y * 0.5, 0), Color3.fromRGB(60, 60, 65), Enum.Material.Metal) -- manija
+end
+
+-- Bolsa: bulto aplastado con el nudo arriba.
+function Trash.bag(m, s, o, material)
+	add(m, s * Vector3.new(1, 0.85, 1), CFrame.new(0, -s.Y * 0.075, 0), o.color, material, Enum.PartType.Ball).Transparency = o.transparency or 0
+	add(m, Vector3.new(s.X * 0.25, s.Y * 0.25, s.X * 0.25), CFrame.new(0, s.Y * 0.38, 0), o.color, material, Enum.PartType.Ball)
+end
+
+-- Pelota (por ejemplo, pinchada y algo aplastada).
+function Trash.ball(m, s, o, material)
+	add(m, s, CFrame.new(), o.color, material, Enum.PartType.Ball)
+	add(m, s * Vector3.new(1.01, 0.15, 1.01), CFrame.new(), o.cap or Color3.new(1, 1, 1), material, Enum.PartType.Ball) -- franja
+end
+
+-- Plancha: bandeja, chapa, caja de pizza o cartón aplastado.
+function Trash.flat(m, s, o, material)
+	add(m, s, CFrame.new() * CFrame.Angles(0, 0, math.rad(3)), o.color, material)
+	add(m, Vector3.new(s.X * 0.3, s.Y * 0.6, s.Z * 0.5), CFrame.new(s.X * 0.2, s.Y * 0.8, -s.Z * 0.1), o.color:Lerp(Color3.new(0, 0, 0), 0.15), material) -- pliegue
+end
+
+-- Caño o tubo acostado, con anillos en las puntas.
+function Trash.pipe(m, s, o, material)
+	add(m, Vector3.new(s.X, s.Y, s.Y), CFrame.new(), o.color, material, Enum.PartType.Cylinder)
+	for _, x in { -s.X / 2 + 0.1, s.X / 2 - 0.1 } do
+		add(m, Vector3.new(0.2, s.Y * 1.15, s.Y * 1.15), CFrame.new(x, 0, 0), o.cap or o.color:Lerp(Color3.new(0, 0, 0), 0.25), material, Enum.PartType.Cylinder)
+	end
+end
+
+-- Sartén: disco con mango.
+function Trash.pan(m, s, o, material)
+	cyl(m, s.Y, s.Z, Vector3.new(-s.X * 0.2, 0, 0), o.color, material)
+	add(m, Vector3.new(s.X * 0.4, s.Y * 0.5, s.Z * 0.15), CFrame.new(s.X * 0.3, 0, 0), Color3.fromRGB(30, 30, 30), Enum.Material.Wood)
+end
+
+-- Vidrios rotos: tres pedazos finos y torcidos.
+function Trash.shards(m, s, o, material)
+	for i, a in { 0, 50, 110 } do
+		local p = add(m, Vector3.new(s.X * 0.5, s.Y * 0.3, s.Z * 0.4), CFrame.new((i - 2) * s.X * 0.22, 0, (i % 2 - 0.5) * s.Z * 0.3) * CFrame.Angles(math.rad(25), math.rad(a), math.rad(15)), o.color, material, Enum.PartType.Wedge)
+		p.Transparency = o.transparency or 0
+	end
+end
+
+-- Maple de huevos: base con bultos arriba.
+function Trash.eggs(m, s, o, material)
+	add(m, Vector3.new(s.X, s.Y * 0.5, s.Z), CFrame.new(0, -s.Y * 0.25, 0), o.color, material)
+	for x = -1, 1 do
+		for z = -0.5, 0.5 do
+			add(m, Vector3.new(s.X * 0.28, s.Y * 0.6, s.Z * 0.4), CFrame.new(x * s.X * 0.32, s.Y * 0.15, z * s.Z * 0.48), o.color, material, Enum.PartType.Ball)
+		end
+	end
+end
+
+-- Arma un objeto de basura según su forma (shape). obj.mat permite cambiar el material del tipo.
 function Models.trash(obj, typeMaterial)
 	local m = newModel(obj.name)
-	Trash[obj.shape](m, obj.size, obj, typeMaterial)
+	local material = if obj.mat then mat(obj.mat, typeMaterial) else typeMaterial
+	Trash[obj.shape](m, obj.size, obj, material)
 	m.WorldPivot = CFrame.new()
 	return m
 end

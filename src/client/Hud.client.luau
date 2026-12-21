@@ -32,24 +32,24 @@ viewport.CurrentCamera = cam
 
 local preview, previewName
 
-local function showItem(name)
-	if name == previewName then
+-- Muestra el modelo de la carpeta Basura (subcarpeta typeKey, objeto name).
+local function showItem(typeKey, name)
+	local key = typeKey .. "/" .. name
+	if key == previewName then
 		return
 	end
-	previewName = name
+	previewName = key
 	if preview then
 		preview:Destroy()
 		preview = nil
 	end
-	for _, obj in Items.Objects do
-		if obj.name == name then
-			preview = Items.build(obj)
-			preview:PivotTo(CFrame.new())
-			preview.Parent = viewport
-			local d = Items.sizeOf(preview).Magnitude * 1.2
-			cam.CFrame = CFrame.lookAt(Vector3.new(0, d * 0.4, d), Vector3.zero)
-			break
-		end
+	local entry = Items.find(typeKey, name)
+	if entry then
+		preview = Items.build(entry)
+		preview:PivotTo(CFrame.new())
+		preview.Parent = viewport
+		local d = Items.sizeOf(preview).Magnitude * 1.2
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, d * 0.4, d), Vector3.zero)
 	end
 end
 
@@ -81,7 +81,7 @@ local function refresh()
 	bagLabel.Text = ("🎒 %s: %d / %d   🔧 %s"):format(player:GetAttribute("BackpackName") or "Mochila", player:GetAttribute("BagCount") or 0, player:GetAttribute("Capacity") or 0, player:GetAttribute("ToolName") or "Manos")
 	local nextItem = player:GetAttribute("NextItem") or ""
 	nextLabel.Text = "Siguiente: " .. (nextItem ~= "" and nextItem or "—")
-	showItem(nextItem)
+	showItem(player:GetAttribute("NextType") or "", nextItem)
 	local parts = {}
 	for _, key in Items.Order do
 		local info = Items.Types[key]
