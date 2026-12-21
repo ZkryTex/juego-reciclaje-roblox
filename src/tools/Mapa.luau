@@ -10,11 +10,16 @@ local Models = require(Shared.Models)
 -- Medidas (en studs). El norte es -Z: ahí está el edificio; la entrada está al sur (+Z).
 local PLAZA_HALF = 40 -- la plaza va de x -40 a 40
 local ROAD_W = 12 -- caminos laterales entre la plaza y los lotes
-local LOT_W, LOT_D, LOT_GAP = 70, 60, 2
+-- Para agrandar los lotes más adelante: subir LOT_W (hacia afuera) y LOT_D; el espacio libre entre lotes
+-- (LOT_GAP) y hasta el muro perimetral (OUTER_SPACE) se mantiene solo.
+local LOT_W, LOT_D = 70, 60
+local LOT_GAP = 30 -- pasto con árboles entre un lote y el siguiente
+local OUTER_SPACE = 28 -- espacio entre el fondo de los lotes y el muro perimetral
 local ROWS = 4 -- lotes por lado
-local HALF_Z = ROWS * LOT_D / 2 + (ROWS - 1) * LOT_GAP / 2 -- 123
-local LOT_X0 = PLAZA_HALF + ROAD_W -- borde interno de los lotes (52)
-local EDGE_X = LOT_X0 + LOT_W -- borde externo (122)
+local HALF_Z = ROWS * LOT_D / 2 + (ROWS - 1) * LOT_GAP / 2 -- 165
+local LOT_X0 = PLAZA_HALF + ROAD_W -- borde interno (frente) de los lotes (52)
+local LOT_X1 = LOT_X0 + LOT_W -- fondo de los lotes (122)
+local EDGE_X = LOT_X1 + OUTER_SPACE -- muro perimetral (150)
 local CROSS_Z = HALF_Z + 6 -- centro del camino que cruza al sur
 local SOUTH_WALL_Z = HALF_Z + 14
 
@@ -138,7 +143,7 @@ function Mapa.build()
 	map.Name = "Mapa"
 
 	-- Pasto general, apenas por encima del Baseplate para que no titile.
-	part({ Name = "Suelo", Size = Vector3.new(600, 2, 600), Position = Vector3.new(0, -0.95, 0), Color = GRASS, Material = Enum.Material.Grass, Parent = map })
+	part({ Name = "Suelo", Size = Vector3.new(900, 2, 900), Position = Vector3.new(0, -0.95, 0), Color = GRASS, Material = Enum.Material.Grass, Parent = map })
 	if not workspace:FindFirstChildWhichIsA("SpawnLocation", true) then
 		local spawn = Instance.new("SpawnLocation")
 		spawn.Anchored = true
@@ -250,9 +255,27 @@ function Mapa.build()
 		part({ Name = "Terreno", Size = Vector3.new(LOT_W, 0.2, LOT_D), Position = Vector3.new(x, 0.1, z), Color = GRASS:Lerp(Color3.new(1, 1, 1), 0.08), Material = Enum.Material.Grass, Parent = lot })
 		part({ Name = "Parada", Size = Vector3.one, Position = Vector3.new(side * (PLAZA_HALF + ROAD_W / 2), 0.2, z), Transparency = 1, CanCollide = false, CanQuery = false, Parent = lot })
 
+		-- Poste del camión con dos pedidos: traer basura (E) y retirar lo clasificado de los cestos (R).
 		local kiosk = part({ Name = "PedirCamion", Size = Vector3.new(2, 5, 2), Position = Vector3.new(side * (LOT_X0 + 2), 2.5, z - LOT_D / 2 + 5), Color = Color3.fromRGB(230, 160, 40), Parent = lot })
-		label(kiosk, "🚛 Pedir camión")
-		prompt(kiosk, "Pedir camión", "Camión de basura")
+		label(kiosk, "🚛 Camión")
+		prompt(kiosk, "Pedir basura", "Camión").Name = "Pedido"
+		local pickup = prompt(kiosk, "Retirar reciclaje", "Camión")
+		pickup.Name = "Retiro"
+		pickup.KeyboardKeyCode = Enum.KeyCode.R
+		pickup.GamepadKeyCode = Enum.KeyCode.ButtonY
+		pickup.UIOffset = Vector2.new(0, 90)
+
+		-- 4 cestos al frente del lote, mirando al camino, uno por material.
+		for j, key in Items.Order do
+			local info = Items.Types[key]
+			local bin, body = Models.bin(key, info)
+			bin.Name = "Cesto_" .. key
+			bin:ScaleTo(0.6)
+			bin:PivotTo(CFrame.new(side * (LOT_X0 + 4), 0.2, z - 2 + (j - 1) * 5) * CFrame.Angles(0, math.rad(-side * 90), 0))
+			bin.Parent = lot
+			label(body, info.label .. " · 0")
+			prompt(body, "Tirar siguiente", "Cesto de " .. info.label)
+		end
 
 		-- Cartel flotante con el número del lote y su dueño.
 		local tag = part({ Name = "Nombre", Size = Vector3.one, Position = Vector3.new(x, 14, z), Transparency = 1, CanCollide = false, CanQuery = false, Parent = lot })
@@ -264,22 +287,23 @@ function Mapa.build()
 		text.BackgroundColor3 = LOT_COLORS[i]
 		Instance.new("UICorner").Parent = text
 
-		-- Muros: el lado de afuera y la separación con el lote de al lado. El lado del camino queda abierto.
-		local outer = side * EDGE_X
-		wall(lot, Vector3.new(outer, 0, z - LOT_D / 2), Vector3.new(outer, 0, z + LOT_D / 2), 3)
-		if row < ROWS - 1 then
-			local wz = z + LOT_D / 2 + LOT_GAP / 2
-			wall(lot, Vector3.new(side * LOT_X0, 0, wz), Vector3.new(outer, 0, wz), 3)
-		else
-			wall(lot, Vector3.new(side * LOT_X0, 0, HALF_Z + 1), Vector3.new(outer, 0, HALF_Z + 1), 3)
-		end
+		-- Muros en el fondo y los costados; el frente (lado del camino) queda abierto.
+		local north, south = z - LOT_D / 2, z + LOT_D / 2
+		wall(lot, Vector3.new(side * LOT_X1, 0, north), Vector3.new(side * LOT_X1, 0, south), 3)
+		wall(lot, Vector3.new(side * LOT_X0, 0, north), Vector3.new(side * LOT_X1, 0, north), 3)
+		wall(lot, Vector3.new(side * LOT_X0, 0, south), Vector3.new(side * LOT_X1, 0, south), 3)
 
-		-- Árboles y rocas pegados al muro de afuera, para dejar libre el terreno.
-		for _ = 1, 3 do
-			tree(lot, Vector3.new(outer - side * rng:NextNumber(4, 8), 0.2, z + rng:NextNumber(-LOT_D / 2 + 5, LOT_D / 2 - 5)), rng)
+		-- Pasto con árboles en el espacio libre que sigue al lote y detrás de su fondo.
+		if row < ROWS - 1 then
+			for _ = 1, 4 do
+				tree(lot, Vector3.new(side * rng:NextNumber(LOT_X0 + 8, LOT_X1 - 4), 0, south + rng:NextNumber(6, LOT_GAP - 6)), rng)
+			end
 		end
-		for _ = 1, 4 do
-			rock(lot, Vector3.new(outer - side * rng:NextNumber(3, 14), 0.2, z + rng:NextNumber(-LOT_D / 2 + 3, LOT_D / 2 - 3)), rng)
+		for _ = 1, 2 do
+			tree(lot, Vector3.new(side * (LOT_X1 + rng:NextNumber(6, OUTER_SPACE - 6)), 0, z + rng:NextNumber(-LOT_D / 2, LOT_D / 2)), rng)
+		end
+		for _ = 1, 3 do
+			rock(lot, Vector3.new(side * (LOT_X1 - rng:NextNumber(3, 8)), 0.2, z + rng:NextNumber(-LOT_D / 2 + 3, LOT_D / 2 - 3)), rng)
 		end
 		lot.Parent = lots
 	end
