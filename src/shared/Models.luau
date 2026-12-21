@@ -176,4 +176,77 @@ function Models.backpack(capacity)
 	return m, s.Z, tier.name
 end
 
+---------------------------------------------------------------- herramientas
+
+-- range: distancia para recoger. grab: cuántos objetos levanta de una vez. radius: hasta qué distancia del objeto tocado junta los demás.
+Models.TOOLS = {
+	{ name = "Manos", price = 0, range = 8, grab = 1, radius = 0 },
+	{ name = "Pinza recolectora", price = 150, range = 12, grab = 2, radius = 6 },
+	{ name = "Rastrillo", price = 400, range = 16, grab = 4, radius = 10 },
+	{ name = "Aspiradora industrial", price = 1000, range = 24, grab = 8, radius = 16 },
+}
+
+local ALONG_Z = CFrame.Angles(0, math.rad(90), 0) -- cilindro acostado hacia adelante (-Z)
+
+-- Modelo que va en la mano: el agarre está en el origen y la herramienta apunta hacia -Z. Nivel 1 (manos) no tiene modelo.
+function Models.tool(level)
+	if level <= 1 then
+		return nil
+	end
+	local m = newModel("Herramienta")
+	local metal, black = Color3.fromRGB(170, 170, 175), Color3.fromRGB(25, 25, 25)
+	if level == 2 then
+		add(m, Vector3.new(4, 0.15, 0.15), CFrame.new(0, 0, -2) * ALONG_Z, metal, Enum.Material.Metal, Enum.PartType.Cylinder)
+		add(m, Vector3.new(0.8, 0.25, 0.25), CFrame.new(0, 0, 0) * ALONG_Z, black, RUBBER, Enum.PartType.Cylinder)
+		for _, x in { -0.12, 0.12 } do
+			add(m, Vector3.new(0.1, 0.3, 0.4), CFrame.new(x, 0, -4.1), Color3.fromRGB(240, 200, 40))
+		end
+	elseif level == 3 then
+		add(m, Vector3.new(4.5, 0.2, 0.2), CFrame.new(0, 0, -2.25) * ALONG_Z, Color3.fromRGB(140, 95, 55), Enum.Material.Wood, Enum.PartType.Cylinder)
+		add(m, Vector3.new(2.4, 0.15, 0.2), CFrame.new(0, 0, -4.5), metal, Enum.Material.Metal)
+		for i = -3, 3 do
+			add(m, Vector3.new(0.06, 0.5, 0.06), CFrame.new(i * 0.35, -0.3, -4.5), metal, Enum.Material.Metal)
+		end
+	else
+		add(m, Vector3.new(1.2, 1.4, 1.8), CFrame.new(0, 0, -0.3), Color3.fromRGB(240, 190, 30))
+		add(m, Vector3.new(3, 0.35, 0.35), CFrame.new(0, -0.3, -2.6) * ALONG_Z, metal, Enum.Material.Metal, Enum.PartType.Cylinder)
+		add(m, Vector3.new(1.2, 0.3, 0.5), CFrame.new(0, -0.4, -4.2), black, RUBBER)
+	end
+	m.WorldPivot = CFrame.new()
+	return m
+end
+
+---------------------------------------------------------------- camión
+
+-- Camión de basura. La base queda en y = 0 y la trompa mira a -Z (la dirección en la que avanza).
+function Models.truck()
+	local m = newModel("Camion")
+	local green = Color3.fromRGB(40, 130, 70)
+	add(m, Vector3.new(6, 0.6, 14), CFrame.new(0, 1.4, 0), Color3.fromRGB(50, 50, 55), Enum.Material.Metal) -- chasis
+	add(m, Vector3.new(6, 4, 4), CFrame.new(0, 3.7, -5), Color3.fromRGB(235, 235, 230)) -- cabina
+	add(m, Vector3.new(5.6, 1.5, 0.1), CFrame.new(0, 4.5, -7.05), Color3.fromRGB(60, 90, 130), Enum.Material.Glass) -- parabrisas
+	local box = add(m, Vector3.new(6.2, 5, 9), CFrame.new(0, 4.2, 2), green, Enum.Material.Metal) -- caja
+	for _, z in { -5, 0, 4.5 } do
+		for _, x in { -3.2, 3.2 } do
+			add(m, Vector3.new(0.8, 2.4, 2.4), CFrame.new(x, 1.2, z), Color3.fromRGB(25, 25, 25), RUBBER, Enum.PartType.Cylinder)
+		end
+	end
+	for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.PixelsPerStud = 30
+		local t = Instance.new("TextLabel")
+		t.Size = UDim2.fromScale(1, 1)
+		t.BackgroundTransparency = 1
+		t.Text = "♻ Reciclaje"
+		t.TextScaled = true
+		t.Font = Enum.Font.GothamBold
+		t.TextColor3 = Color3.new(1, 1, 1)
+		t.Parent = gui
+		gui.Parent = box
+	end
+	m.WorldPivot = CFrame.new()
+	return m
+end
+
 return Models

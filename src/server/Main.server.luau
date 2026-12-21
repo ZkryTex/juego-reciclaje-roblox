@@ -1,18 +1,20 @@
--- Juego base: aceptar un lote, juntar basura, clasificarla en contenedores y vender.
+-- Juego: cada jugador tiene su lote, pide un camión que le deja basura, la junta, la clasifica y la vende.
 -- El mapa vive en Workspace.Mapa (ver ServerStorage.Mapa); acá solo se le agrega el comportamiento.
 -- shortcut: el progreso no se guarda; pasar a DataStore cuando el juego esté publicado.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
+local TweenService = game:GetService("TweenService")
 local Items = require(ReplicatedStorage.Shared.Items)
 local Models = require(ReplicatedStorage.Shared.Models)
 local Mapa = require(ServerStorage.Mapa)
-local part, label, prompt = Mapa.part, Mapa.label, Mapa.prompt
+local prompt = Mapa.prompt
 
 local START_CAPACITY = 10
 local UPGRADE_STEP = 5
-local TRASH_PER_LOT = 12
-local LOT_BONUS = 10
+local TRASH_PER_TRUCK = 25
+local MAX_ON_LOT = 60
+local TRUCK_SPEED = 45
 
 local notifyEvent = Instance.new("RemoteEvent")
 notifyEvent.Name = "Notify"
@@ -22,7 +24,7 @@ local function notify(player, msg)
 	notifyEvent:FireClient(player, msg)
 end
 
--- Busca el ProximityPrompt de una pieza del mapa (puede estar en una pieza hija).
+-- Conecta el ProximityPrompt de una pieza del mapa (puede estar en una pieza hija).
 local function onPrompt(name, inst, handler)
 	local pp = inst and inst:FindFirstChildWhichIsA("ProximityPrompt", true)
 	if not pp then
@@ -33,55 +35,249 @@ end
 
 ---------------------------------------------------------------- estado de jugadores
 
-local state = {} -- player -> { bag, capacity, sorted, money, lot }
+local state = {} -- player -> { bag, capacity, tool, sorted, money, lot }
 
 local function sync(player)
 	local s = state[player]
 	player:SetAttribute("BagCount", #s.bag)
 	player:SetAttribute("Capacity", s.capacity)
 	player:SetAttribute("NextItem", s.bag[1] and s.bag[1].name or "")
+	player:SetAttribute("ToolName", Models.TOOLS[s.tool].name)
 	for _, key in Items.Order do
 		player:SetAttribute("Sorted_" .. key, s.sorted[key])
 	end
 end
 
--- Cuelga en la espalda la mochila que corresponde a la capacidad actual.
-local function equipBackpack(player)
-	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum or not state[player] then
-		return
-	end
-	local torso = char:WaitForChild(if hum.RigType == Enum.HumanoidRigType.R15 then "UpperTorso" else "Torso", 5)
-	if not torso then
-		return
-	end
-	local old = char:FindFirstChild("Mochila")
+-- Suelda un modelo a una parte del personaje, reemplazando el anterior con el mismo nombre.
+local function attach(char, partName, model, name, offset)
+	local old = char:FindFirstChild(name)
 	if old then
 		old:Destroy()
 	end
-	local pack, depth, tierName = Models.backpack(state[player].capacity)
-	pack:PivotTo(torso.CFrame * CFrame.new(0, 0, torso.Size.Z / 2 + depth / 2))
-	for _, p in pack:GetDescendants() do
+	if not model then
+		return
+	end
+	local target = char:WaitForChild(partName, 5)
+	if not target then
+		return model:Destroy()
+	end
+	model.Name = name
+	model:PivotTo(target.CFrame * offset(target))
+	for _, p in model:GetDescendants() do
 		if p:IsA("BasePart") then
 			local weld = Instance.new("WeldConstraint")
-			weld.Part0 = torso
+			weld.Part0 = target
 			weld.Part1 = p
 			weld.Parent = p
 			p.Massless = true
 			p.Anchored = false
 		end
 	end
-	pack.Parent = char
-	player:SetAttribute("BackpackName", tierName)
+	model.Parent = char
 end
 
----------------------------------------------------------------- mapa
+-- Pone la mochila en la espalda y la herramienta en la mano, según el nivel de cada una.
+local function equip(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local s = state[player]
+	if not hum or not s then
+		return
+	end
+	local r15 = hum.RigType == Enum.HumanoidRigType.R15
+	local pack, depth, tierName = Models.backpack(s.capacity)
+	player:SetAttribute("BackpackName", tierName)
+	attach(char, if r15 then "UpperTorso" else "Torso", pack, "Mochila", function(torso)
+		return CFrame.new(0, 0, torso.Size.Z / 2 + depth / 2)
+	end)
+	attach(char, if r15 then "RightHand" else "Right Arm", Models.tool(s.tool), "Herramienta", function(hand)
+		return CFrame.new(0, -hand.Size.Y / 2, 0)
+	end)
+end
+
+---------------------------------------------------------------- mapa y lotes
 
 local map = Mapa.build()
 local center = map.CentroDeReciclaje
+local road = map:FindFirstChild("Camino")
+local roadX = if road then road.Position.X else 0
 
--- Contenedores: cada uno recibe el siguiente objeto de la bolsa.
+-- Cada Model dentro de Mapa.Lotes con una pieza "Terreno" es un lote.
+local lots = {} -- { model, ground, kiosk, owner, folder, truck }
+for _, model in map.Lotes:GetChildren() do
+	local ground = model:FindFirstChild("Terreno")
+	if ground then
+		table.insert(lots, { model = model, ground = ground, kiosk = model:FindFirstChild("PedirCamion") })
+	end
+end
+table.sort(lots, function(a, b)
+	return (tonumber(a.model.Name:match("%d+")) or 0) < (tonumber(b.model.Name:match("%d+")) or 0)
+end)
+
+local farZ = 0
+for _, lot in lots do
+	farZ = math.max(farZ, lot.ground.Position.Z + lot.ground.Size.Z / 2)
+end
+farZ += 60
+
+local function setKioskText(lot, text)
+	local textLabel = lot.kiosk and lot.kiosk:FindFirstChild("Cartel") and lot.kiosk.Cartel:FindFirstChildWhichIsA("TextLabel")
+	if textLabel then
+		textLabel.Text = text
+	end
+end
+
+-- Mueve un modelo en línea recta mirando hacia donde va.
+local function drive(model, from, to)
+	if (to - from).Magnitude < 0.1 then
+		return
+	end
+	local rot = CFrame.lookAt(from, to).Rotation
+	local alpha = Instance.new("NumberValue")
+	alpha.Changed:Connect(function(a)
+		model:PivotTo(rot + from:Lerp(to, a))
+	end)
+	local tween = TweenService:Create(alpha, TweenInfo.new((to - from).Magnitude / TRUCK_SPEED, Enum.EasingStyle.Sine), { Value = 1 })
+	tween:Play()
+	tween.Completed:Wait()
+	alpha:Destroy()
+end
+
+---------------------------------------------------------------- recolección
+
+local function collect(player, lot, first)
+	local s = state[player]
+	local tool = Models.TOOLS[s.tool]
+	local space = s.capacity - #s.bag
+	if space <= 0 then
+		return notify(player, "Mochila llena. Andá al centro a clasificar.")
+	end
+
+	-- La herramienta junta también los objetos más cercanos al que tocaste.
+	local picked = { first }
+	if tool.grab > 1 then
+		local origin = first:GetPivot().Position
+		local near = {}
+		for _, other in lot.folder:GetChildren() do
+			local d = (other:GetPivot().Position - origin).Magnitude
+			if other ~= first and d <= tool.radius then
+				table.insert(near, { other, d })
+			end
+		end
+		table.sort(near, function(a, b)
+			return a[2] < b[2]
+		end)
+		for _, n in near do
+			if #picked >= math.min(tool.grab, space) then
+				break
+			end
+			table.insert(picked, n[1])
+		end
+	end
+
+	for _, m in picked do
+		table.insert(s.bag, Items.Objects[m:GetAttribute("ObjIndex")])
+		m:Destroy()
+	end
+	sync(player)
+	if #picked > 1 then
+		notify(player, ("%s: juntaste %d objetos"):format(tool.name, #picked))
+	end
+end
+
+local function spawnTrash(player, lot)
+	local idx = math.random(#Items.Objects)
+	local obj = Items.Objects[idx]
+	local p = Items.build(obj)
+	p.Name = obj.name
+	p:SetAttribute("ObjIndex", idx)
+	local g = lot.ground
+	local spread = g.Size - Vector3.new(6, 0, 6) -- margen para que no queden en el borde
+	local offset = Vector3.new((math.random() - 0.5) * spread.X, g.Size.Y / 2 + Items.sizeOf(p).Y / 2 + 0.1, (math.random() - 0.5) * spread.Z)
+	p:PivotTo(g.CFrame * CFrame.new(offset) * CFrame.Angles(0, math.random() * math.pi * 2, 0))
+	p.Parent = lot.folder
+	local promptParent = if p:IsA("Model") then p:FindFirstChildWhichIsA("BasePart", true) else p
+	local pp = prompt(promptParent, "Recoger", obj.name)
+	pp.MaxActivationDistance = Models.TOOLS[state[player].tool].range
+	pp.Triggered:Connect(function(who)
+		if who ~= player then
+			return notify(who, "Este lote es de " .. player.DisplayName .. ".")
+		end
+		collect(player, lot, p)
+	end)
+end
+
+local function sendTruck(player, lot)
+	local entrance = Vector3.new(roadX, 0.2, lot.ground.Position.Z)
+	local start = Vector3.new(roadX, 0.2, farZ)
+	local truck = Models.truck()
+	truck:PivotTo(CFrame.lookAt(start, entrance))
+	truck.Parent = workspace
+	lot.truck = truck
+	notify(player, "🚛 El camión está en camino a tu lote.")
+
+	drive(truck, start, entrance)
+	if lot.owner ~= player then
+		return -- el jugador se fue mientras el camión venía
+	end
+	local amount = math.min(TRASH_PER_TRUCK, MAX_ON_LOT - #lot.folder:GetChildren())
+	for _ = 1, amount do
+		spawnTrash(player, lot)
+		task.wait(0.04)
+	end
+	notify(player, ("El camión dejó %d objetos en tu lote."):format(amount))
+	task.wait(1)
+	drive(truck, entrance, start)
+	truck:Destroy()
+	lot.truck = nil
+end
+
+for _, lot in lots do
+	onPrompt(lot.model.Name, lot.kiosk, function(player)
+		if lot.owner ~= player then
+			return notify(player, if lot.owner then "Este lote es de " .. lot.owner.DisplayName .. "." else "Este lote no es tuyo.")
+		end
+		if lot.truck then
+			return notify(player, "El camión ya está en camino.")
+		end
+		if #lot.folder:GetChildren() >= MAX_ON_LOT - 5 then
+			return notify(player, "Tu lote está lleno. Juntá basura antes de pedir otro camión.")
+		end
+		task.spawn(sendTruck, player, lot)
+	end)
+end
+
+local function assignLot(player)
+	for _, lot in lots do
+		if not lot.owner then
+			lot.owner = player
+			lot.folder = Instance.new("Folder")
+			lot.folder.Name = "Basura_" .. lot.model.Name
+			lot.folder.Parent = workspace
+			state[player].lot = lot
+			setKioskText(lot, "📦 Lote de " .. player.DisplayName)
+			return notify(player, "Tu lote es el " .. lot.model.Name .. ". Pedí un camión en el cartel naranja.")
+		end
+	end
+	notify(player, "No hay lotes libres en este servidor.")
+end
+
+local function freeLot(lot)
+	lot.owner = nil
+	if lot.folder then
+		lot.folder:Destroy()
+		lot.folder = nil
+	end
+	if lot.truck then
+		lot.truck:Destroy()
+		lot.truck = nil
+	end
+	setKioskText(lot, "📦 Lote libre")
+end
+
+---------------------------------------------------------------- centro de reciclaje
+
+-- Contenedores: cada uno recibe el siguiente objeto de la mochila.
 for _, key in Items.Order do
 	local info = Items.Types[key]
 	onPrompt("Contenedor_" .. key, center:FindFirstChild("Contenedor_" .. key), function(player)
@@ -124,97 +320,33 @@ onPrompt("Mejoras", center:FindFirstChild("Mejoras"), function(player)
 	s.money.Value -= cost
 	s.capacity += UPGRADE_STEP
 	sync(player)
-	equipBackpack(player)
+	equip(player)
 	notify(player, ("¡Mochila mejorada! %s, capacidad %d"):format(player:GetAttribute("BackpackName") or "", s.capacity))
 end)
 
----------------------------------------------------------------- lotes
-
-local lotOwner = {} -- índice -> player
-local lotFolder = {} -- índice -> Folder con la basura
-
--- Cada pieza dentro de Mapa.Lotes es un lote; se pueden mover, agrandar o agregar más a mano.
-local LOTS = {}
-for _, lot in map.Lotes:GetChildren() do
-	if lot:IsA("BasePart") then
-		table.insert(LOTS, lot)
-	end
-end
-table.sort(LOTS, function(a, b)
-	return a.Name < b.Name
-end)
-
-local function freeLot(i)
-	local owner = lotOwner[i]
-	if owner and state[owner] then
-		state[owner].lot = nil
-	end
-	lotOwner[i] = nil
-	if lotFolder[i] then
-		lotFolder[i]:Destroy()
-		lotFolder[i] = nil
-	end
-end
-
-local function acceptLot(player)
+onPrompt("Herramientas", center:FindFirstChild("Herramientas"), function(player)
 	local s = state[player]
-	if s.lot then
-		return notify(player, "Ya tenés un lote asignado. ¡Terminalo primero!")
+	local nextTool = Models.TOOLS[s.tool + 1]
+	if not nextTool then
+		return notify(player, "Ya tenés la mejor herramienta.")
 	end
-	local free
-	for i in LOTS do
-		if not lotOwner[i] then
-			free = i
-			break
+	if s.money.Value < nextTool.price then
+		return notify(player, ("%s cuesta $%d."):format(nextTool.name, nextTool.price))
+	end
+	s.money.Value -= nextTool.price
+	s.tool += 1
+	-- Los objetos que ya están en el lote toman el nuevo alcance.
+	if s.lot and s.lot.folder then
+		for _, pp in s.lot.folder:GetDescendants() do
+			if pp:IsA("ProximityPrompt") then
+				pp.MaxActivationDistance = nextTool.range
+			end
 		end
 	end
-	if not free then
-		return notify(player, "No hay lotes libres. Probá en un rato.")
-	end
-
-	lotOwner[free] = player
-	s.lot = free
-	local folder = Instance.new("Folder")
-	folder.Name = "Basura_" .. free
-	folder.Parent = workspace
-	lotFolder[free] = folder
-
-	local sign = part({ Name = "Cartel", Size = Vector3.new(1, 1, 1), Transparency = 1, CanCollide = false, Position = LOTS[free].Position + Vector3.new(0, 6, 0), Parent = folder })
-	label(sign, "📦 Lote de " .. player.DisplayName, true)
-
-	local remaining = TRASH_PER_LOT
-	for _ = 1, TRASH_PER_LOT do
-		local obj = Items.Objects[math.random(#Items.Objects)]
-		local p = Items.build(obj)
-		p.Name = obj.name
-		local lot = LOTS[free]
-		local spread = lot.Size - Vector3.new(4, 0, 4) -- margen para que no queden en el borde
-		local offset = Vector3.new((math.random() - 0.5) * spread.X, lot.Size.Y / 2 + Items.sizeOf(p).Y / 2 + 0.1, (math.random() - 0.5) * spread.Z)
-		p:PivotTo(lot.CFrame * CFrame.new(offset) * CFrame.Angles(0, math.random() * math.pi * 2, 0))
-		p.Parent = folder
-		local promptParent = if p:IsA("Model") then p:FindFirstChildWhichIsA("BasePart", true) else p
-		prompt(promptParent, "Recoger", obj.name).Triggered:Connect(function(who)
-			if who ~= player then
-				return notify(who, "Este lote es de " .. player.DisplayName .. ".")
-			end
-			if #s.bag >= s.capacity then
-				return notify(player, "Mochila llena. Andá al centro a clasificar.")
-			end
-			table.insert(s.bag, obj)
-			p:Destroy()
-			remaining -= 1
-			sync(player)
-			if remaining == 0 then
-				s.money.Value += LOT_BONUS
-				notify(player, ("¡Lote limpio! Bonus +$%d"):format(LOT_BONUS))
-				freeLot(free)
-			end
-		end)
-	end
-	notify(player, "Lote asignado. Seguí el cartel 📦 y juntá toda la basura.")
-end
-
-onPrompt("Pedidos", center:FindFirstChild("Pedidos"), acceptLot)
+	sync(player)
+	equip(player)
+	notify(player, ("¡Nueva herramienta: %s! Alcance %d, junta %d por vez"):format(nextTool.name, nextTool.range, nextTool.grab))
+end)
 
 ---------------------------------------------------------------- entrada/salida
 
@@ -230,12 +362,13 @@ local function onPlayerAdded(player)
 	for _, key in Items.Order do
 		sorted[key] = 0
 	end
-	state[player] = { bag = {}, capacity = START_CAPACITY, sorted = sorted, money = money }
+	state[player] = { bag = {}, capacity = START_CAPACITY, tool = 1, sorted = sorted, money = money }
 	sync(player)
+	assignLot(player)
 
 	local function onCharacter(char)
 		char:WaitForChild("Humanoid").WalkSpeed = 24
-		equipBackpack(player)
+		equip(player)
 	end
 	player.CharacterAdded:Connect(onCharacter)
 	if player.Character then

@@ -12,7 +12,7 @@ gui.Parent = player:WaitForChild("PlayerGui")
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0, 1)
 panel.Position = UDim2.new(0, 12, 1, -12)
-panel.Size = UDim2.fromOffset(510, 96)
+panel.Size = UDim2.fromOffset(600, 96)
 panel.BackgroundColor3 = Color3.fromRGB(20, 30, 25)
 panel.BackgroundTransparency = 0.25
 panel.Parent = gui
@@ -77,7 +77,7 @@ local nextLabel = line(36)
 local sortedLabel = line(64)
 
 local function refresh()
-	bagLabel.Text = ("🎒 %s: %d / %d"):format(player:GetAttribute("BackpackName") or "Mochila", player:GetAttribute("BagCount") or 0, player:GetAttribute("Capacity") or 0)
+	bagLabel.Text = ("🎒 %s: %d / %d   🔧 %s"):format(player:GetAttribute("BackpackName") or "Mochila", player:GetAttribute("BagCount") or 0, player:GetAttribute("Capacity") or 0, player:GetAttribute("ToolName") or "Manos")
 	local nextItem = player:GetAttribute("NextItem") or ""
 	nextLabel.Text = "Siguiente: " .. (nextItem ~= "" and nextItem or "—")
 	showItem(nextItem)

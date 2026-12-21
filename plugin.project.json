@@ -1,0 +1,10 @@
+{
+  "name": "Reciclaje",
+  "tree": {
+    "$className": "Folder",
+    "Plugin": { "$path": "src/plugin/Plugin.server.luau" },
+    "Mapa": { "$path": "src/tools/Mapa.luau" },
+    "Importar": { "$path": "src/tools/Importar.luau" },
+    "Shared": { "$path": "src/shared" }
+  }
+}

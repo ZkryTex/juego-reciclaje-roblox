@@ -1,8 +1,9 @@
 -- Importa los modelos de la Creator Store a ReplicatedStorage.Modelos.
--- Correr en la barra de comandos de Studio (fuera de Play):  require(game.ServerStorage.Importar)()
+-- En Studio: botón "Importar modelos" del plugin Reciclaje (o en la barra de comandos: require(game.ServerStorage.Importar)())
 -- Después guardar el lugar: los modelos quedan en el archivo, Rojo no los toca.
 return function()
-	local Items = require(game.ReplicatedStorage.Shared.Items)
+	local Shared = script.Parent:FindFirstChild("Shared") or game.ReplicatedStorage.Shared -- en el plugin va al lado
+	local Items = require(Shared.Items)
 	local folder = game.ReplicatedStorage:FindFirstChild("Modelos") or Instance.new("Folder")
 	folder.Name = "Modelos"
 	folder.Parent = game.ReplicatedStorage

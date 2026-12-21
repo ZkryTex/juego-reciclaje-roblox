@@ -1,12 +1,13 @@
--- Arma el mapa en Workspace.Mapa: centro de reciclaje, contenedores, venta, mejoras, pedidos y lotes.
--- Para verlo y editarlo a mano en Studio, correr UNA vez en la barra de comandos (fuera de Play):
---     require(game.ServerStorage.Mapa).build()
--- y guardar el lugar. Desde ahí el mapa es tuyo: movelo, cambiale colores o agrandalo.
--- El servidor usa el mapa que encuentre por nombre; si no hay ninguno, lo arma al darle Play.
--- Para volver al mapa original: borrá Workspace.Mapa y corré build() otra vez.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Items = require(ReplicatedStorage.Shared.Items)
-local Models = require(ReplicatedStorage.Shared.Models)
+-- Arma el mapa en Workspace.Mapa: centro de reciclaje, contenedores, venta, mejoras, camino y lotes.
+-- En Studio se arma con el botón "Armar mapa" del plugin Reciclaje (pestaña Plugins) y queda guardado en el lugar,
+-- para editarlo a mano. El servidor usa el mapa que encuentre por nombre; si no hay ninguno, lo arma al darle Play.
+-- En el juego este módulo vive en ServerStorage; en el plugin, junto a una copia de Shared.
+local Shared = script.Parent:FindFirstChild("Shared") or game:GetService("ReplicatedStorage").Shared
+local Items = require(Shared.Items)
+local Models = require(Shared.Models)
+
+local LOT_COUNT = 8 -- un lote por jugador
+local LOT_SIZE = 70
 
 local Mapa = {}
 
@@ -96,19 +97,31 @@ function Mapa.build()
 	label(sell, "💲 Vender")
 	prompt(sell, "Vender clasificado", "Venta en línea")
 
-	local upgrade = part({ Name = "Mejoras", Size = Vector3.new(5, 4, 5), Position = Vector3.new(24, 2, -36), Color = Color3.fromRGB(60, 120, 220), Parent = center })
+	local upgrade = part({ Name = "Mejoras", Size = Vector3.new(5, 4, 5), Position = Vector3.new(12, 2, -36), Color = Color3.fromRGB(60, 120, 220), Parent = center })
 	label(upgrade, "⬆ Mochila más grande")
 	prompt(upgrade, "Mejorar mochila", "Más capacidad")
 
-	local board = part({ Name = "Pedidos", Size = Vector3.new(8, 6, 1), Position = Vector3.new(0, 3, -30), Color = Color3.fromRGB(240, 240, 230), Parent = center })
-	label(board, "📋 Pedidos de lotes")
-	prompt(board, "Aceptar lote", "Pedidos de vecinos")
+	local tools = part({ Name = "Herramientas", Size = Vector3.new(5, 4, 5), Position = Vector3.new(24, 2, -36), Color = Color3.fromRGB(230, 120, 40), Parent = center })
+	label(tools, "🔧 Herramientas")
+	prompt(tools, "Mejorar herramienta", "Más alcance")
+
+	-- Camino por donde entra el camión; los lotes quedan a los dos lados.
+	local far = 10 + math.ceil(LOT_COUNT / 2) * (LOT_SIZE + 10) + 60
+	part({ Name = "Camino", Size = Vector3.new(16, 0.2, far), Position = Vector3.new(0, 0.12, far / 2), Color = Color3.fromRGB(55, 55, 60), Material = Enum.Material.Asphalt, Parent = map })
 
 	local lots = Instance.new("Folder")
 	lots.Name = "Lotes"
 	lots.Parent = map
-	for i, x in { -60, 0, 60 } do
-		part({ Name = "Lote" .. i, Size = Vector3.new(30, 0.2, 30), Position = Vector3.new(x, 0.1, 60), Color = Color3.fromRGB(110, 85, 60), Material = Enum.Material.Ground, Parent = lots })
+	for i = 1, LOT_COUNT do
+		local side = if i % 2 == 1 then -1 else 1
+		local z = 10 + math.ceil(i / 2) * (LOT_SIZE + 10)
+		local lot = Instance.new("Model")
+		lot.Name = "Lote" .. i
+		part({ Name = "Terreno", Size = Vector3.new(LOT_SIZE, 0.2, LOT_SIZE), Position = Vector3.new(side * (10 + LOT_SIZE / 2), 0.1, z), Color = Color3.fromRGB(110, 85, 60), Material = Enum.Material.Ground, Parent = lot })
+		local kiosk = part({ Name = "PedirCamion", Size = Vector3.new(2, 5, 2), Position = Vector3.new(side * 12, 2.5, z - LOT_SIZE / 2 + 4), Color = Color3.fromRGB(230, 160, 40), Parent = lot })
+		label(kiosk, "📦 Lote libre")
+		prompt(kiosk, "Pedir camión", "Camión de basura")
+		lot.Parent = lots
 	end
 
 	map.Parent = workspace
