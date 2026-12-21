@@ -3,6 +3,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Items = require(ReplicatedStorage.Shared.Items)
+local Models = require(ReplicatedStorage.Shared.Models)
 
 local START_CAPACITY = 10
 local UPGRADE_STEP = 5
@@ -74,6 +75,37 @@ local function sync(player)
 	end
 end
 
+-- Cuelga en la espalda la mochila que corresponde a la capacidad actual.
+local function equipBackpack(player)
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum or not state[player] then
+		return
+	end
+	local torso = char:WaitForChild(if hum.RigType == Enum.HumanoidRigType.R15 then "UpperTorso" else "Torso", 5)
+	if not torso then
+		return
+	end
+	local old = char:FindFirstChild("Mochila")
+	if old then
+		old:Destroy()
+	end
+	local pack, depth, tierName = Models.backpack(state[player].capacity)
+	pack:PivotTo(torso.CFrame * CFrame.new(0, 0, torso.Size.Z / 2 + depth / 2))
+	for _, p in pack:GetDescendants() do
+		if p:IsA("BasePart") then
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = torso
+			weld.Part1 = p
+			weld.Parent = p
+			p.Massless = true
+			p.Anchored = false
+		end
+	end
+	pack.Parent = char
+	player:SetAttribute("BackpackName", tierName)
+end
+
 ---------------------------------------------------------------- mapa
 
 if not workspace:FindFirstChild("Baseplate") then
@@ -98,13 +130,15 @@ label(wall, "♻ Centro de Reciclaje")
 -- Contenedores: cada uno recibe el siguiente objeto de la bolsa.
 for i, key in Items.Order do
 	local info = Items.Types[key]
-	local bin = part({ Name = "Contenedor_" .. key, Size = Vector3.new(6, 5, 6), Position = Vector3.new(-27 + i * 11, 2.5, -62), Color = info.color, Parent = center })
+	local model, bin = Models.bin(key, info)
+	model:PivotTo(CFrame.new(-27 + i * 11, 0.2, -62))
+	model.Parent = center
 	label(bin, info.label)
 	prompt(bin, "Tirar siguiente", "Contenedor de " .. info.label).Triggered:Connect(function(player)
 		local s = state[player]
 		local item = table.remove(s.bag, 1)
 		if not item then
-			return notify(player, "Tu bolsa está vacía.")
+			return notify(player, "Tu mochila está vacía.")
 		end
 		if item.type == key then
 			s.sorted[key] += 1
@@ -134,8 +168,8 @@ prompt(sell, "Vender clasificado", "Venta en línea").Triggered:Connect(function
 end)
 
 local upgrade = part({ Name = "Mejoras", Size = Vector3.new(5, 4, 5), Position = Vector3.new(24, 2, -36), Color = Color3.fromRGB(60, 120, 220), Parent = center })
-label(upgrade, "⬆ Bolsa más grande")
-prompt(upgrade, "Mejorar bolsa", "+" .. UPGRADE_STEP .. " de capacidad").Triggered:Connect(function(player)
+label(upgrade, "⬆ Mochila más grande")
+prompt(upgrade, "Mejorar mochila", "+" .. UPGRADE_STEP .. " de capacidad").Triggered:Connect(function(player)
 	local s = state[player]
 	local cost = (s.capacity - 5) * 10
 	if s.money.Value < cost then
@@ -143,8 +177,9 @@ prompt(upgrade, "Mejorar bolsa", "+" .. UPGRADE_STEP .. " de capacidad").Trigger
 	end
 	s.money.Value -= cost
 	s.capacity += UPGRADE_STEP
-	notify(player, ("¡Bolsa mejorada! Capacidad: %d"):format(s.capacity))
 	sync(player)
+	equipBackpack(player)
+	notify(player, ("¡Mochila mejorada! %s, capacidad %d"):format(player:GetAttribute("BackpackName") or "", s.capacity))
 end)
 
 ---------------------------------------------------------------- lotes
@@ -208,7 +243,7 @@ local function acceptLot(player)
 				return notify(who, "Este lote es de " .. player.DisplayName .. ".")
 			end
 			if #s.bag >= s.capacity then
-				return notify(player, "Bolsa llena. Andá al centro a clasificar.")
+				return notify(player, "Mochila llena. Andá al centro a clasificar.")
 			end
 			table.insert(s.bag, obj)
 			p:Destroy()
@@ -247,6 +282,7 @@ local function onPlayerAdded(player)
 
 	local function onCharacter(char)
 		char:WaitForChild("Humanoid").WalkSpeed = 24
+		equipBackpack(player)
 	end
 	player.CharacterAdded:Connect(onCharacter)
 	if player.Character then

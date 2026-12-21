@@ -77,7 +77,7 @@ local nextLabel = line(36)
 local sortedLabel = line(64)
 
 local function refresh()
-	bagLabel.Text = ("🎒 Bolsa: %d / %d"):format(player:GetAttribute("BagCount") or 0, player:GetAttribute("Capacity") or 0)
+	bagLabel.Text = ("🎒 %s: %d / %d"):format(player:GetAttribute("BackpackName") or "Mochila", player:GetAttribute("BagCount") or 0, player:GetAttribute("Capacity") or 0)
 	local nextItem = player:GetAttribute("NextItem") or ""
 	nextLabel.Text = "Siguiente: " .. (nextItem ~= "" and nextItem or "—")
 	showItem(nextItem)
