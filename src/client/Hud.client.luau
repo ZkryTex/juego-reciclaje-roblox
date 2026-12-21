@@ -1,0 +1,118 @@
+-- Panel con la bolsa, el próximo objeto, lo clasificado y los avisos del servidor.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Items = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Items"))
+local player = Players.LocalPlayer
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "Hud"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local panel = Instance.new("Frame")
+panel.AnchorPoint = Vector2.new(0, 1)
+panel.Position = UDim2.new(0, 12, 1, -12)
+panel.Size = UDim2.fromOffset(510, 96)
+panel.BackgroundColor3 = Color3.fromRGB(20, 30, 25)
+panel.BackgroundTransparency = 0.25
+panel.Parent = gui
+Instance.new("UICorner").Parent = panel
+
+-- Vista 3D del siguiente objeto, armada con los mismos datos que la basura del lote.
+local viewport = Instance.new("ViewportFrame")
+viewport.Position = UDim2.fromOffset(8, 8)
+viewport.Size = UDim2.fromOffset(80, 80)
+viewport.BackgroundColor3 = Color3.fromRGB(45, 60, 50)
+viewport.Parent = panel
+Instance.new("UICorner").Parent = viewport
+local cam = Instance.new("Camera")
+cam.Parent = viewport
+viewport.CurrentCamera = cam
+
+local preview, previewName
+
+local function showItem(name)
+	if name == previewName then
+		return
+	end
+	previewName = name
+	if preview then
+		preview:Destroy()
+		preview = nil
+	end
+	for _, obj in Items.Objects do
+		if obj.name == name then
+			preview = Items.build(obj)
+			preview:PivotTo(CFrame.new())
+			preview.Parent = viewport
+			local d = Items.sizeOf(preview).Magnitude * 1.2
+			cam.CFrame = CFrame.lookAt(Vector3.new(0, d * 0.4, d), Vector3.zero)
+			break
+		end
+	end
+end
+
+game:GetService("RunService").RenderStepped:Connect(function(dt)
+	if preview then
+		preview:PivotTo(preview:GetPivot() * CFrame.Angles(0, dt, 0))
+	end
+end)
+
+local function line(y)
+	local t = Instance.new("TextLabel")
+	t.Position = UDim2.fromOffset(96, y)
+	t.Size = UDim2.new(1, -108, 0, 26)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.GothamBold
+	t.TextSize = 18
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextXAlignment = Enum.TextXAlignment.Left
+	t.RichText = true
+	t.Parent = panel
+	return t
+end
+
+local bagLabel = line(8)
+local nextLabel = line(36)
+local sortedLabel = line(64)
+
+local function refresh()
+	bagLabel.Text = ("🎒 Bolsa: %d / %d"):format(player:GetAttribute("BagCount") or 0, player:GetAttribute("Capacity") or 0)
+	local nextItem = player:GetAttribute("NextItem") or ""
+	nextLabel.Text = "Siguiente: " .. (nextItem ~= "" and nextItem or "—")
+	showItem(nextItem)
+	local parts = {}
+	for _, key in Items.Order do
+		local info = Items.Types[key]
+		table.insert(parts, ('<font color="#%s">%s %d</font>'):format(info.color:ToHex(), info.label, player:GetAttribute("Sorted_" .. key) or 0))
+	end
+	sortedLabel.Text = table.concat(parts, "   ")
+end
+player.AttributeChanged:Connect(refresh)
+refresh()
+
+local toast = Instance.new("TextLabel")
+toast.AnchorPoint = Vector2.new(0.5, 0)
+toast.Position = UDim2.new(0.5, 0, 0, 60)
+toast.Size = UDim2.fromOffset(520, 44)
+toast.BackgroundColor3 = Color3.fromRGB(20, 30, 25)
+toast.BackgroundTransparency = 0.2
+toast.Font = Enum.Font.GothamBold
+toast.TextSize = 20
+toast.TextColor3 = Color3.new(1, 1, 1)
+toast.Visible = false
+toast.Parent = gui
+Instance.new("UICorner").Parent = toast
+
+local toastId = 0
+ReplicatedStorage:WaitForChild("Notify").OnClientEvent:Connect(function(msg)
+	toastId += 1
+	local id = toastId
+	toast.Text = msg
+	toast.Visible = true
+	task.delay(2.5, function()
+		if id == toastId then
+			toast.Visible = false
+		end
+	end)
+end)
