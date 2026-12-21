@@ -10,8 +10,7 @@ local Models = require(ReplicatedStorage.Shared.Models)
 local Mapa = require(ServerStorage.Mapa)
 local prompt = Mapa.prompt
 
-local TRASH_PER_TRUCK = 25
-local MAX_ON_LOT = 60
+local MAX_ON_LOT = 80
 local TRUCK_SPEED = 45
 
 local notifyEvent = Instance.new("RemoteEvent")
@@ -207,18 +206,18 @@ local function collect(player, lot, first)
 	end
 end
 
-local function spawnTrash(player, lot)
+local function spawnTrash(player, lot, truck)
 	local all = Items.list()
 	if #all == 0 then
 		return warn("La carpeta ReplicatedStorage.Basura no tiene modelos")
 	end
 	local obj = all[math.random(#all)] -- al azar entre toda la basura de todas las subcarpetas
-	local rarity = Items.rollRarity()
+	local rarity = Items.rollRarity(truck.weights)
 	local p = Items.build(obj, rarity)
 	p:SetAttribute("TrashName", obj.name)
 	p:SetAttribute("TrashType", obj.type)
 	p:SetAttribute("TrashRarity", rarity)
-	p:SetAttribute("TrashValue", Items.value(obj, rarity))
+	p:SetAttribute("TrashValue", Items.value(obj, rarity, truck.mult))
 	local g = lot.ground
 	local spread = g.Size - Vector3.new(16, 0, 6) -- margen en los bordes y libre el frente (cestos y poste)
 	local outward = math.sign(g.Position.X) * 5 -- corre la basura hacia el fondo del lote
@@ -249,7 +248,7 @@ local function deposit(player, key)
 	if item.type == key then
 		s.sorted[key] += 1
 		s.value[key] += item.value
-		notify(player, ("✔ %s → %s (+$%d)"):format(item.name, info.label, item.value))
+		notify(player, ("✔ %s → %s (+$%s)"):format(item.name, info.label, Items.fmt(item.value)))
 	else
 		notify(player, ("✘ %s no va en %s. ¡Se perdió!"):format(item.name, info.label))
 	end
@@ -273,9 +272,9 @@ end
 ---------------------------------------------------------------- camión
 
 -- Lleva el camión hasta la parada del lote, hace atStop() y lo devuelve.
-local function truckTrip(player, lot, atStop)
+local function truckTrip(player, lot, atStop, color)
 	local path = truckPath(lot)
-	local truck = Models.truck()
+	local truck = Models.truck(color)
 	truck:PivotTo(CFrame.lookAt(path[1], path[2]))
 	truck.Parent = workspace
 	lot.truck = truck
@@ -296,10 +295,10 @@ local function truckTrip(player, lot, atStop)
 	lot.truck = nil
 end
 
-local function deliver(player, lot)
-	local amount = math.min(TRASH_PER_TRUCK, MAX_ON_LOT - #lot.folder:GetChildren())
+local function deliver(player, lot, truck)
+	local amount = math.min(truck.count, MAX_ON_LOT - #lot.folder:GetChildren())
 	for _ = 1, amount do
-		spawnTrash(player, lot)
+		spawnTrash(player, lot, truck)
 		task.wait(0.04)
 	end
 	notify(player, ("El camión dejó %d objetos en tu lote."):format(amount))
@@ -307,7 +306,7 @@ end
 
 local function pickup(player)
 	local total = payout(player)
-	notify(player, ("♻ El camión se llevó tu reciclaje: +$%d"):format(total))
+	notify(player, ("♻ El camión se llevó tu reciclaje: +$%s"):format(Items.fmt(total)))
 end
 
 -- Revisa que quien toca el poste o un cesto sea el dueño del lote y que no haya otro camión en viaje.
@@ -325,18 +324,6 @@ end
 
 for _, lot in lots do
 	local kiosk = lot.kiosk
-	onPrompt(lot.model.Name .. ".Pedido", kiosk and (kiosk:FindFirstChild("Pedido") or kiosk), function(player)
-		if not ownerOnly(player, lot, true) then
-			return
-		end
-		if #lot.folder:GetChildren() >= MAX_ON_LOT - 5 then
-			return notify(player, "Tu lote está lleno. Juntá basura antes de pedir otro camión.")
-		end
-		task.spawn(truckTrip, player, lot, function()
-			deliver(player, lot)
-		end)
-	end)
-
 	local retiro = kiosk and kiosk:FindFirstChild("Retiro")
 	if retiro then
 		onPrompt(lot.model.Name .. ".Retiro", retiro, function(player)
@@ -366,6 +353,34 @@ for _, lot in lots do
 			end)
 		end
 	end
+end
+
+-- Catálogo de camiones: el poste del lote (prompt "Pedido") abre el panel en el cliente, que pide acá el nivel elegido.
+local truckRemote = Instance.new("RemoteFunction")
+truckRemote.Name = "PedirCamion"
+truckRemote.Parent = ReplicatedStorage
+
+truckRemote.OnServerInvoke = function(player, tier)
+	local s = state[player]
+	local lot = s and s.lot
+	local truck = Items.TRUCKS[tonumber(tier) or 0]
+	if not (lot and truck) then
+		return false, "No se pudo pedir el camión."
+	end
+	if lot.truck then
+		return false, "Ya hay un camión en camino."
+	end
+	if MAX_ON_LOT - #lot.folder:GetChildren() < 5 then
+		return false, "Tu lote está lleno. Juntá basura antes de pedir otro camión."
+	end
+	if s.money.Value < truck.price then
+		return false, ("Te faltan $%s para %s."):format(Items.fmt(truck.price - s.money.Value), truck.name)
+	end
+	s.money.Value -= truck.price
+	task.spawn(truckTrip, player, lot, function()
+		deliver(player, lot, truck)
+	end, truck.color)
+	return true, "🚛 " .. truck.name .. " en camino a tu lote."
 end
 
 local function assignLot(player)
@@ -412,7 +427,7 @@ end
 
 onPrompt("Venta", center:FindFirstChild("Venta"), function(player)
 	local total = payout(player)
-	notify(player, if total > 0 then ("Vendiste todo por $%d"):format(total) else "No tenés material clasificado para vender.")
+	notify(player, if total > 0 then ("Vendiste todo por $%s"):format(Items.fmt(total)) else "No tenés material clasificado para vender.")
 end)
 
 -- Tienda: el panel (cliente) pide comprar el siguiente nivel de herramienta ("tool") o de mochila ("pack").
@@ -431,7 +446,7 @@ buyRemote.OnServerInvoke = function(player, kind)
 		return false, "Ya tenés el mejor nivel."
 	end
 	if s.money.Value < nextTier.price then
-		return false, ("Te faltan $%d para %s."):format(nextTier.price - s.money.Value, nextTier.name)
+		return false, ("Te faltan $%s para %s."):format(Items.fmt(nextTier.price - s.money.Value), nextTier.name)
 	end
 	s.money.Value -= nextTier.price
 	s[kind] += 1

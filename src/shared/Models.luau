@@ -280,9 +280,10 @@ end
 ---------------------------------------------------------------- camión
 
 -- Camión de basura. La base queda en y = 0 y la trompa mira a -Z (la dirección en la que avanza).
-function Models.truck()
+-- color: color de la caja (cada nivel de camión tiene el suyo).
+function Models.truck(color)
 	local m = newModel("Camion")
-	local green = Color3.fromRGB(40, 130, 70)
+	local green = color or Color3.fromRGB(40, 130, 70)
 	add(m, Vector3.new(6, 0.6, 14), CFrame.new(0, 1.4, 0), Color3.fromRGB(50, 50, 55), Enum.Material.Metal) -- chasis
 	add(m, Vector3.new(6, 4, 4), CFrame.new(0, 3.7, -5), Color3.fromRGB(235, 235, 230)) -- cabina
 	add(m, Vector3.new(5.6, 1.5, 0.1), CFrame.new(0, 4.5, -7.05), Color3.fromRGB(60, 90, 130), Enum.Material.Glass) -- parabrisas

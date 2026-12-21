@@ -25,18 +25,41 @@ local Items = {
 	},
 }
 
--- Rarezas: chance (en %), multiplicador del pago y del tamaño, y color de las partículas.
+-- Rarezas: multiplicador del pago y del tamaño, y color de las partículas (las comunes no tienen).
+-- La chance de cada una la pone el camión que trae la basura (TRUCKS[].weights, en el mismo orden).
 Items.RARITIES = {
-	{ name = "Común", chance = 85, mult = 1, scale = 1 },
-	{ name = "Rara", chance = 12, mult = 3, scale = 1.3, color = Color3.fromRGB(80, 170, 255) },
-	{ name = "Épica", chance = 3, mult = 8, scale = 1.6, color = Color3.fromRGB(255, 200, 40) },
+	{ name = "Común", mult = 1, scale = 1 },
+	{ name = "Poco común", mult = 2, scale = 1.1, color = Color3.fromRGB(90, 220, 100) },
+	{ name = "Rara", mult = 4, scale = 1.25, color = Color3.fromRGB(80, 170, 255) },
+	{ name = "Épica", mult = 10, scale = 1.4, color = Color3.fromRGB(190, 90, 255) },
+	{ name = "Legendaria", mult = 30, scale = 1.6, color = Color3.fromRGB(255, 200, 40) },
+	{ name = "Mítica", mult = 100, scale = 1.8, color = Color3.fromRGB(255, 70, 90) },
+	{ name = "Secreta", mult = 500, scale = 2, color = Color3.fromRGB(255, 255, 255), rainbow = true },
 }
 
--- Elige una rareza al azar según las chances. Devuelve su índice en RARITIES.
-function Items.rollRarity()
-	local roll = math.random() * 100
-	for i, r in Items.RARITIES do
-		roll -= r.chance
+-- Camiones que se piden desde el poste del lote. price: costo del viaje. count: objetos que trae.
+-- mult: multiplica el valor de todo lo que trae. weights: chance relativa de cada rareza (orden de RARITIES).
+-- Los precios están pensados para que cada viaje deje más o menos 2.5 veces lo que cuesta.
+Items.TRUCKS = {
+	{ name = "Carretilla del barrio", price = 0, count = 10, mult = 1, color = Color3.fromRGB(150, 150, 150), weights = { 80, 18, 2, 0, 0, 0, 0 } },
+	{ name = "Camioneta", price = 100, count = 15, mult = 3, color = Color3.fromRGB(70, 140, 220), weights = { 70, 22, 6, 2, 0, 0, 0 } },
+	{ name = "Camión municipal", price = 600, count = 20, mult = 10, color = Color3.fromRGB(40, 130, 70), weights = { 60, 25, 10, 4, 1, 0, 0 } },
+	{ name = "Volquete", price = 5000, count = 25, mult = 40, color = Color3.fromRGB(230, 150, 30), weights = { 50, 27, 13, 7, 2.5, 0.5, 0 } },
+	{ name = "Camión industrial", price = 40000, count = 30, mult = 150, color = Color3.fromRGB(200, 60, 50), weights = { 40, 28, 16, 10, 4, 1.8, 0.2 } },
+	{ name = "Camión del puerto", price = 400000, count = 35, mult = 600, color = Color3.fromRGB(30, 60, 120), weights = { 30, 28, 20, 12, 6, 3, 1 } },
+	{ name = "Camión blindado", price = 3000000, count = 40, mult = 2500, color = Color3.fromRGB(60, 65, 70), weights = { 20, 25, 22, 16, 10, 5, 2 } },
+	{ name = "Camión dorado", price = 20000000, count = 50, mult = 10000, color = Color3.fromRGB(255, 200, 40), weights = { 10, 20, 25, 20, 14, 8, 3 } },
+}
+
+-- Elige una rareza al azar con las chances de un camión. Devuelve su índice en RARITIES.
+function Items.rollRarity(weights)
+	local total = 0
+	for _, w in weights do
+		total += w
+	end
+	local roll = math.random() * total
+	for i, w in weights do
+		roll -= w
 		if roll < 0 then
 			return i
 		end
@@ -44,11 +67,26 @@ function Items.rollRarity()
 	return 1
 end
 
--- Lo que paga un objeto de esta entrada con esta rareza.
-function Items.value(entry, rarity)
+-- Lo que paga un objeto de esta entrada con esta rareza, traído por un camión con este multiplicador.
+function Items.value(entry, rarity, truckMult)
 	local base = entry.template:GetAttribute("Valor") or Items.Types[entry.type].price
-	return base * Items.RARITIES[rarity or 1].mult
+	return math.floor(base * Items.RARITIES[rarity or 1].mult * (truckMult or 1))
 end
+
+-- Número abreviado: 1500 -> "1.5K", 2300000 -> "2.3M".
+local SUFFIXES = { "", "K", "M", "B", "T", "Qa", "Qi" }
+function Items.fmt(n)
+	local i = 1
+	while math.abs(n) >= 1000 and i < #SUFFIXES do
+		n /= 1000
+		i += 1
+	end
+	if i == 1 then
+		return tostring(math.floor(n))
+	end
+	return (("%.1f"):format(math.floor(n * 10) / 10):gsub("%.0$", "")) .. SUFFIXES[i]
+end
+assert(Items.fmt(950) == "950" and Items.fmt(1500) == "1.5K" and Items.fmt(2000000) == "2M" and Items.fmt(999999) == "999.9K", "Items.fmt")
 
 local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
@@ -187,15 +225,22 @@ function Items.build(entry, rarity)
 		center.Anchored, center.CanCollide, center.CanQuery = true, false, false
 		center.CFrame = cf
 		local fx = Instance.new("ParticleEmitter")
-		fx.Color = ColorSequence.new(r.color)
+		fx.Color = if r.rainbow
+			then ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 60, 60)),
+				ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 230, 60)),
+				ColorSequenceKeypoint.new(0.66, Color3.fromRGB(60, 200, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 80, 255)),
+			})
+			else ColorSequence.new(r.color)
 		fx.LightEmission = 1
 		fx.Size = NumberSequence.new(0.4, 0)
 		fx.Lifetime = NumberRange.new(0.8, 1.4)
-		fx.Rate = 6 * r.mult
+		fx.Rate = 3 * (rarity or 1)
 		fx.Speed = NumberRange.new(1, 2.5)
 		fx.SpreadAngle = Vector2.new(180, 180)
 		fx.Parent = center
-		if r.mult >= 8 then
+		if r.mult >= 30 then -- de Legendaria para arriba también brilla
 			local light = Instance.new("PointLight")
 			light.Color = r.color
 			light.Range = 8

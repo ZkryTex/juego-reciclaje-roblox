@@ -5,7 +5,7 @@ Juego original de Roblox sobre manejar un centro de reciclaje. Toma como idea la
 ## Bucle de juego (lo que ya funciona)
 
 1. **Lote propio**: al entrar, cada jugador recibe uno de los 8 lotes (70x60), 4 a cada lado del centro, separados por 30 studs de pasto con árboles (hay espacio para agrandarlos: `LOT_W`/`LOT_D` en Mapa.luau). No se compra. Solo el dueño ve un cartel "⭐ Tu lote" sobre el suyo (lo crea el cliente con el atributo `LotName`).
-2. **Camión**: el poste naranja del lote tiene dos pedidos. **Pedir basura (E)**: el camión que entra por el portón sur, sigue los caminos y deja 25 objetos repartidos por el lote (máximo 60 en el lote). Se puede pedir otro cuando el camión se va.
+2. **Camiones por nivel** (`Items.TRUCKS`): **Pedir basura (E)** en el poste del lote propio abre un catálogo (mismo cartel de madera que la tienda). 8 camiones, de la Carretilla del barrio (gratis, 10 objetos) al Camión dorado ($20M, 50 objetos). Cada uno cobra el viaje, trae `count` objetos, multiplica su valor por `mult` y tiene sus chances de rareza (`weights`). Precios pensados para que cada viaje deje ~2.5 veces lo que cuesta. Máximo 80 objetos por lote. **Retirar reciclaje (R)**: el camión se lleva lo de los cestos y paga.
 3. **Basura variada**: cada camión trae objetos al azar de la carpeta `ReplicatedStorage.Basura` (subcarpetas Plastico, Vidrio, Metal, Carton; 10 ejemplos armados con piezas en cada una). Se pueden agregar o reemplazar modelos a mano (ver abajo).
 4. **Juntar**: cada objeto tiene un ProximityPrompt "Recoger". Solo el dueño del lote puede juntar. Lo juntado va a la mochila, que tiene capacidad limitada (empieza en 10).
 5. **Herramientas** (se compran en la Tienda), por niveles: Manos (alcance 8, 1 por vez), Pinza recolectora ($150, alcance 12, 2 por vez), Rastrillo ($400, alcance 16, 4 por vez) y Aspiradora industrial ($1000, alcance 24, 8 por vez). Al tocar un objeto se juntan también los más cercanos dentro del radio de la herramienta. La herramienta se ve en la mano derecha.
@@ -37,7 +37,7 @@ plugin.project.json + src/plugin/Plugin.server.luau -> plugin de Studio "Recicla
 - **No rearmar el mapa del usuario**: el usuario edita el mapa a mano (construye y borra cosas), así que los cambios nuevos al mapa se agregan como un arreglo idempotente en `Mapa.patch()` (botón **Aplicar cambios**), además de en `Mapa.build()`. No pedirle que use Armar mapa.
 - **Plugin**: sus botones clonan y usan el `Mapa`/`Importar`/`Shared` que Rojo sincroniza en el lugar, así que cambiar esos archivos no requiere reinstalarlo. Solo si cambia `src/plugin/` hay que correr `rojo build plugin.project.json --plugin Reciclaje.rbxm` y reiniciar Studio (no recarga plugins en caliente).
 - **Rojo no relee `default.project.json` mientras corre**: si se agrega un archivo nuevo al proyecto, hay que reiniciar `rojo serve` y reconectar en Studio.
-- **Carpeta de basura** (`ReplicatedStorage.Basura/<Material>`): cada Model o Part adentro es un tipo de basura. El **nombre** es lo que ve el jugador y la **subcarpeta** decide el contenedor correcto. Al aparecer se le borran los scripts, se ancla, se le saca la colisión y se escala para que su lado más largo mida el atributo numérico `Tamano` (2.5 si no lo tiene). La carpeta se crea con los ejemplos (`Items.DEFAULTS`) si no existe, tanto con "Armar mapa" como al darle Play; si ya existe no se toca. Para volver a los ejemplos: borrar la carpeta y tocar "Armar mapa". Atributo opcional `Valor` = lo que paga (si no, el precio del material). Cada objeto que aparece sale Común/Rara/Épica según `Items.RARITIES` (chance, multiplicador de pago y de tamaño, partículas de color; la épica además brilla). La mochila guarda `{name, type, rarity, value}`, los cestos acumulan cantidad (`sorted`) y plata (`value`), y el HUD busca el modelo con `Items.find(type, name)` (atributos `NextItem`, `NextType`, `NextRarity`).
+- **Carpeta de basura** (`ReplicatedStorage.Basura/<Material>`): cada Model o Part adentro es un tipo de basura. El **nombre** es lo que ve el jugador y la **subcarpeta** decide el contenedor correcto. Al aparecer se le borran los scripts, se ancla, se le saca la colisión y se escala para que su lado más largo mida el atributo numérico `Tamano` (2.5 si no lo tiene). La carpeta se crea con los ejemplos (`Items.DEFAULTS`) si no existe, tanto con "Armar mapa" como al darle Play; si ya existe no se toca. Para volver a los ejemplos: borrar la carpeta y tocar "Armar mapa". Atributo opcional `Valor` = lo que paga (si no, el precio del material). Cada objeto que aparece sale con una de 7 rarezas (`Items.RARITIES`: Común, Poco común, Rara, Épica, Legendaria, Mítica, Secreta) según las chances del camión; la rareza multiplica el pago y el tamaño y agrega partículas de color (de Legendaria para arriba también brilla; Secreta, arcoíris). Valor = (`Valor` o precio del material) × rareza × `mult` del camión. La mochila guarda `{name, type, rarity, value}`, los cestos acumulan cantidad (`sorted`) y plata (`value`), y el HUD busca el modelo con `Items.find(type, name)` (atributos `NextItem`, `NextType`, `NextRarity`).
 
 ## Limitaciones actuales (atajos a propósito)
 
@@ -47,6 +47,16 @@ plugin.project.json + src/plugin/Plugin.server.luau -> plugin de Studio "Recicla
 - El progreso no se guarda (falta DataStore, que necesita el juego publicado).
 - No se probó con varios jugadores a la vez. El objetivo es soportar al menos 8 (hay 8 lotes; falta poner 8 como máximo de jugadores en la configuración del juego).
 - La vista previa 3D del HUD quedaba vacía en la primera versión; se reescribió, pero todavía no está confirmado que ande.
+
+## Plan RNG en etapas (acordado)
+
+1. ✅ Camiones por nivel, 7 rarezas y números abreviados (`Items.fmt`).
+2. Mutaciones (aparte de la rareza, con efecto visual), tamaño al azar y estadística de Suerte (tienda, adornos del lote, eventos globales).
+3. Clasificación que evoluciona: cestos de a uno → "tirar todo un material" → clasificadora automática (un solo cesto, vacía la mochila entera) → compactadora (vende al instante con bonus) → planta (también junta sola).
+4. Lotes ampliables por jugador ("Ampliar lote" en la tienda; se aplica con `Mapa.patch`, sin rearmar).
+5. Guardado (DataStore, requiere publicar), índice de basura y recompensa diaria.
+
+Pendiente: los precios de herramientas y mochilas quedaron bajos para la economía nueva.
 
 ## Próximos pasos acordados
 

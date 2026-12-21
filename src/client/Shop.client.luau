@@ -1,10 +1,15 @@
--- Tienda: al hablar con el vendedor se abre un cartel de madera con dos secciones, Herramientas y Mochilas.
--- Los niveles se compran en orden; el servidor valida cada compra (RemoteFunction ReplicatedStorage.Comprar).
+-- Cartel de madera con tarjetas, usado para dos cosas:
+--  * Tienda: al hablar con el vendedor, pestañas Herramientas y Mochilas. Los niveles se compran en orden
+--    (RemoteFunction ReplicatedStorage.Comprar).
+--  * Camiones: al tocar "Pedir basura" en el poste del lote propio, el catálogo de camiones
+--    (RemoteFunction ReplicatedStorage.PedirCamion). El servidor valida todo.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local Models = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Models"))
+local Items = require(ReplicatedStorage.Shared:WaitForChild("Items"))
 local buyRemote = ReplicatedStorage:WaitForChild("Comprar")
+local truckRemote = ReplicatedStorage:WaitForChild("PedirCamion")
 local player = Players.LocalPlayer
 
 local WOOD = Color3.fromRGB(196, 146, 72)
@@ -56,7 +61,7 @@ end
 local plate = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, -58), Size = UDim2.fromOffset(280, 70), BackgroundColor3 = WOOD_DARK }, board)
 corner(plate, 6)
 new("UIStroke", { Color = Color3.fromRGB(90, 60, 30), Thickness = 4 }, plate)
-label(plate, { Size = UDim2.new(1, -20, 1, -10), Position = UDim2.fromOffset(10, 5), Text = "TIENDA", TextStrokeTransparency = 0 })
+local title = label(plate, { Size = UDim2.new(1, -20, 1, -10), Position = UDim2.fromOffset(10, 5), Text = "TIENDA", TextStrokeTransparency = 0 })
 
 local close = new("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 22), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = Color3.fromRGB(220, 70, 60), Text = "X", Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = Color3.new(1, 1, 1) }, board)
 corner(close, 8)
@@ -71,7 +76,7 @@ for i, tab in { { kind = "tool", text = "HERRAMIENTAS" }, { kind = "pack", text 
 end
 
 local list = new("ScrollingFrame", { Position = UDim2.fromOffset(20, 84), Size = UDim2.new(1, -40, 1, -138), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new() }, board)
-new("UIGridLayout", { CellSize = UDim2.fromOffset(300, 120), CellPadding = UDim2.fromOffset(14, 14), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+new("UIGridLayout", { CellSize = UDim2.fromOffset(300, 150), CellPadding = UDim2.fromOffset(14, 14), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 
 local status = label(board, { Position = UDim2.new(0, 20, 1, -46), Size = UDim2.new(1, -40, 0, 30), Text = "" })
 
@@ -106,13 +111,21 @@ local function preview(parent, model)
 end
 
 local function refresh()
-	money.Text = "💰 $" .. cash()
+	money.Text = "💰 $" .. Items.fmt(cash())
+	if current == "truck" then
+		for _, c in cards do
+			local price = if c.tier.price == 0 then "GRATIS" else "$" .. Items.fmt(c.tier.price)
+			c.button.Text = "PEDIR " .. price
+			c.button.BackgroundColor3 = if cash() >= c.tier.price then GREEN else GREY
+		end
+		return
+	end
 	local owned = levelOf(current)
 	for _, c in cards do
 		if c.level <= owned then
 			c.button.Text, c.button.BackgroundColor3 = "✔ TENÉS", GREY
 		elseif c.level == owned + 1 then
-			c.button.Text, c.button.BackgroundColor3 = "COMPRAR $" .. c.tier.price, GREEN
+			c.button.Text, c.button.BackgroundColor3 = "COMPRAR $" .. Items.fmt(c.tier.price), GREEN
 		else
 			c.button.Text, c.button.BackgroundColor3 = "🔒 BLOQUEADO", GREY
 		end
@@ -129,24 +142,50 @@ local function showTab(kind)
 	end
 	table.clear(cards)
 
-	local tiers = if kind == "tool" then Models.TOOLS else Models.BACKPACKS
+	local tiers = if kind == "tool" then Models.TOOLS elseif kind == "pack" then Models.BACKPACKS else Items.TRUCKS
 	for level, tier in tiers do
 		local frame = new("Frame", { LayoutOrder = level, BackgroundColor3 = CARD }, list)
 		corner(frame, 6)
 		new("UIStroke", { Color = WOOD_DARK, Thickness = 2 }, frame)
-		preview(frame, if kind == "tool" then Models.tool(level) else (Models.backpack(level)))
+		preview(frame, if kind == "tool" then Models.tool(level) elseif kind == "pack" then (Models.backpack(level)) else Models.truck(tier.color))
 		label(frame, { Position = UDim2.fromOffset(120, 8), Size = UDim2.new(1, -128, 0, 26), Text = string.upper(tier.name), TextColor3 = GOLD, TextXAlignment = Enum.TextXAlignment.Left })
-		local desc = if kind == "tool" then ("Alcance %d · junta %d por vez"):format(tier.range, tier.grab) else ("Capacidad: %d objetos"):format(tier.capacity)
-		label(frame, { Position = UDim2.fromOffset(120, 38), Size = UDim2.new(1, -128, 0, 30), Text = desc, Font = Enum.Font.GothamBold, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left })
-		local button = new("TextButton", { Position = UDim2.fromOffset(120, 76), Size = UDim2.new(1, -132, 0, 34), Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4 }, frame)
+		local desc
+		if kind == "tool" then
+			desc = ("Alcance %d · junta %d por vez"):format(tier.range, tier.grab)
+		elseif kind == "pack" then
+			desc = ("Capacidad: %d objetos"):format(tier.capacity)
+		else
+			-- Trae N objetos, multiplicador de valor y la chance de cada rareza, con su color.
+			local total, odds = 0, {}
+			for _, w in tier.weights do
+				total += w
+			end
+			for i, w in tier.weights do
+				if w > 0 then
+					local r = Items.RARITIES[i]
+					local color = (r.color or Color3.fromRGB(235, 235, 235)):ToHex()
+					table.insert(odds, ('<font color="#%s">%s %s%%</font>'):format(color, r.name, ("%.1f"):format(w / total * 100):gsub("%.0$", "")))
+				end
+			end
+			desc = ("Trae %d objetos · valor x%s\n%s"):format(tier.count, Items.fmt(tier.mult), table.concat(odds, " · "))
+		end
+		label(frame, { Position = UDim2.fromOffset(120, 36), Size = UDim2.new(1, -128, 0, 64), Text = desc, Font = Enum.Font.GothamBold, TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top })
+		local button = new("TextButton", { Position = UDim2.fromOffset(120, 106), Size = UDim2.new(1, -132, 0, 34), Font = Enum.Font.FredokaOne, TextScaled = true, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.4 }, frame)
 		corner(button, 6)
 		new("UIPadding", { PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5) }, button)
 		local card = { frame = frame, button = button, tier = tier, level = level }
 		button.Activated:Connect(function()
-			if level ~= levelOf(kind) + 1 then
+			local ok, msg
+			if kind == "truck" then
+				ok, msg = truckRemote:InvokeServer(level)
+				if ok then
+					gui.Enabled = false
+				end
+			elseif level == levelOf(kind) + 1 then
+				ok, msg = buyRemote:InvokeServer(kind)
+			else
 				return
 			end
-			local ok, msg = buyRemote:InvokeServer(kind)
 			status.Text = msg
 			status.TextColor3 = if ok then GREEN else Color3.fromRGB(255, 120, 100)
 			refresh()
@@ -169,14 +208,29 @@ local function closeShop()
 end
 close.Activated:Connect(closeShop)
 
+local function open(prompt, kind, titleText, greeting)
+	title.Text = titleText
+	for _, t in tabs do
+		t.button.Visible = kind ~= "truck"
+	end
+	status.Text, status.TextColor3 = greeting, Color3.new(1, 1, 1)
+	showTab(kind)
+	gui.Enabled = true
+	prompt.PromptHidden:Once(closeShop) -- se cierra solo al alejarse
+end
+
 ProximityPromptService.PromptTriggered:Connect(function(prompt)
-	if prompt.Name ~= "HablarTienda" or gui.Enabled then
+	if gui.Enabled then
 		return
 	end
-	status.Text, status.TextColor3 = "¡Hola! ¿Qué vas a llevar hoy?", Color3.new(1, 1, 1)
-	showTab(current)
-	gui.Enabled = true
-	prompt.PromptHidden:Once(closeShop) -- se cierra solo al alejarse del vendedor
+	if prompt.Name == "HablarTienda" then
+		open(prompt, if current == "truck" then "tool" else current, "TIENDA", "¡Hola! ¿Qué vas a llevar hoy?")
+	elseif prompt.Name == "Pedido" then
+		local lot = prompt:FindFirstAncestorWhichIsA("Model")
+		if lot and lot.Name == player:GetAttribute("LotName") then -- solo el poste del lote propio
+			open(prompt, "truck", "CAMIONES", "Elegí qué camión te trae basura. Los mejores traen más rarezas.")
+		end
+	end
 end)
 
 player.AttributeChanged:Connect(function()
