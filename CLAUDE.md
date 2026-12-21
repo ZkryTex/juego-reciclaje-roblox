@@ -4,8 +4,8 @@ Juego original de Roblox sobre manejar un centro de reciclaje. Toma como idea la
 
 ## Bucle de juego (lo que ya funciona)
 
-1. **Lote propio**: al entrar, cada jugador recibe uno de los 8 lotes (70x70) que hay a los costados del camino. No se compra. El cartel naranja del lote muestra el nombre del dueño.
-2. **Camión**: en el cartel del lote se pide un camión, que entra por el camino y deja 25 objetos repartidos por el lote (máximo 60 en el lote). Se puede pedir otro cuando el camión se va.
+1. **Lote propio**: al entrar, cada jugador recibe uno de los 8 lotes (70x60), 4 a cada lado del centro. No se compra. El cartel flotante de color del lote muestra el número y el dueño.
+2. **Camión**: en el poste naranja del lote se pide un camión, que entra por el portón sur, sigue los caminos y deja 25 objetos repartidos por el lote (máximo 60 en el lote). Se puede pedir otro cuando el camión se va.
 3. **Juntar**: cada objeto tiene un ProximityPrompt "Recoger". Solo el dueño del lote puede juntar. Lo juntado va a la mochila, que tiene capacidad limitada (empieza en 10).
 4. **Herramientas** (kiosco naranja del centro), por niveles: Manos (alcance 8, 1 por vez), Pinza recolectora ($150, alcance 12, 2 por vez), Rastrillo ($400, alcance 16, 4 por vez) y Aspiradora industrial ($1000, alcance 24, 8 por vez). Al tocar un objeto se juntan también los más cercanos dentro del radio de la herramienta. La herramienta se ve en la mano derecha.
 5. **Clasificar**: 4 contenedores (Plástico, Vidrio, Metal, Cartón). Cada uno recibe el **siguiente** objeto de la mochila (cola FIFO). Si está bien, suma al stock clasificado; si está mal, el objeto se pierde.
@@ -23,14 +23,14 @@ src/shared/Models.luau       -> ReplicatedStorage.Shared.Models: modelos armados
 src/server/Main.server.luau  -> ServerScriptService.Server.Main: comportamiento (prompts, lotes, economía, mochila) sobre el mapa existente
 src/client/Hud.client.luau   -> StarterPlayerScripts.Client.Hud: HUD, vista previa 3D, avisos
 src/tools/Importar.luau      -> ServerStorage.Importar: importa los modelos de la Creator Store
-src/tools/Mapa.luau          -> ServerStorage.Mapa: arma Workspace.Mapa (centro, contenedores, venta, mejoras, herramientas, camino, 8 lotes)
+src/tools/Mapa.luau          -> ServerStorage.Mapa: arma Workspace.Mapa (predio amurallado: edificio, contenedores 2x2, cintas, estación RECICLA, caminos, 8 lotes, árboles)
 plugin.project.json + src/plugin/Plugin.server.luau -> plugin de Studio "Reciclaje" (botones Armar mapa / Importar modelos)
 ```
 
 - Para cambiar el juego hay que editar los archivos y Rojo los sincroniza con Studio (`rojo serve`, puerto 34872). No hay que editar scripts dentro de Studio.
 - El estado de cada jugador vive solo en el servidor (tabla `state`). Se replica al cliente con **atributos del Player** (`BagCount`, `Capacity`, `NextItem`, `Sorted_<Tipo>`) y los avisos van por el RemoteEvent `ReplicatedStorage.Notify`.
 - La plata está en `leaderstats.Dinero`.
-- **Mapa editable**: el botón **Plugins → Reciclaje → Armar mapa** arma `Workspace.Mapa` en modo edición (si ya había uno, lo guarda en `ServerStorage.Mapa_respaldo`) y queda guardado en el lugar para editarlo a mano. El servidor busca las piezas **por nombre**: `Mapa.CentroDeReciclaje.{Contenedor_<Tipo>, Venta, Mejoras, Herramientas}` (cada una con su ProximityPrompt), `Mapa.Camino`, y cada Model de `Mapa.Lotes` con una pieza `Terreno` y un `PedirCamion` es un lote. Si no hay `Workspace.Mapa`, lo arma al darle Play.
+- **Mapa editable**: el botón **Plugins → Reciclaje → Armar mapa** arma `Workspace.Mapa` en modo edición (si ya había uno, lo guarda en `ServerStorage.Mapa_respaldo`) y queda guardado en el lugar para editarlo a mano. El servidor busca las piezas **por nombre**: `Mapa.CentroDeReciclaje.{Contenedor_<Tipo>, Venta, Mejoras, Herramientas}` (cada una con su ProximityPrompt), `Mapa.Ruta.{Entrada, Cruce}` (puntos invisibles del recorrido del camión), y cada Model de `Mapa.Lotes` con `Terreno` es un lote (además: `PedirCamion` con su prompt, `Parada` = donde frena el camión, `Nombre` = cartel flotante). El camión va Entrada → Cruce → camino lateral → Parada. Si no hay `Workspace.Mapa`, lo arma al darle Play.
 - **Plugin**: se reinstala con `rojo build plugin.project.json --plugin Reciclaje.rbxm` cada vez que cambian `Mapa.luau`, `Importar.luau` o `src/shared`. Studio carga un plugin nuevo recién al reiniciarse.
 - **Rojo no relee `default.project.json` mientras corre**: si se agrega un archivo nuevo al proyecto, hay que reiniciar `rojo serve` y reconectar en Studio.
 - **Modelos 3D**: los IDs están en `Items.Objects[].asset`. Se importan una vez desde la barra de comandos de Studio con `require(game.ServerStorage.Importar)()`, que los guarda en `ReplicatedStorage.Modelos` (en el archivo del lugar, no en el repo) y les borra cualquier script. Si falta un modelo importado, `Items.build` arma uno con piezas (`Models.trash`, según `shape`). Los contenedores y las mochilas son siempre de `Models.luau`.

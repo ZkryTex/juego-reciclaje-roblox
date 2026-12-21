@@ -99,8 +99,7 @@ end
 
 local map = Mapa.build()
 local center = map.CentroDeReciclaje
-local road = map:FindFirstChild("Camino")
-local roadX = if road then road.Position.X else 0
+local route = map:FindFirstChild("Ruta")
 
 -- Cada Model dentro de Mapa.Lotes con una pieza "Terreno" es un lote.
 local lots = {} -- { model, ground, kiosk, owner, folder, truck }
@@ -114,17 +113,31 @@ table.sort(lots, function(a, b)
 	return (tonumber(a.model.Name:match("%d+")) or 0) < (tonumber(b.model.Name:match("%d+")) or 0)
 end)
 
-local farZ = 0
-for _, lot in lots do
-	farZ = math.max(farZ, lot.ground.Position.Z + lot.ground.Size.Z / 2)
-end
-farZ += 60
-
-local function setKioskText(lot, text)
-	local textLabel = lot.kiosk and lot.kiosk:FindFirstChild("Cartel") and lot.kiosk.Cartel:FindFirstChildWhichIsA("TextLabel")
+-- Cartel flotante del lote (pieza "Nombre"), con el número y el dueño.
+local function setLotText(lot, owner)
+	local tag = lot.model:FindFirstChild("Nombre")
+	local textLabel = tag and tag:FindFirstChildWhichIsA("TextLabel", true)
 	if textLabel then
-		textLabel.Text = text
+		local n = lot.model.Name:match("%d+") or "?"
+		textLabel.Text = "Lote " .. n .. " · " .. (if owner then owner.DisplayName else "libre")
 	end
+end
+
+-- Recorrido del camión hasta el lote: Ruta.Entrada -> Ruta.Cruce -> camino lateral -> Parada del lote.
+local function truckPath(lot)
+	local stop = lot.model:FindFirstChild("Parada")
+	local target = if stop then stop.Position else lot.ground.Position
+	local y = target.Y
+	if not (route and route:FindFirstChild("Entrada") and route:FindFirstChild("Cruce")) then
+		return { target + Vector3.new(0, 0, 150), target } -- sin ruta: entra en línea recta
+	end
+	local entry, cross = route.Entrada.Position, route.Cruce.Position
+	return {
+		Vector3.new(entry.X, y, entry.Z),
+		Vector3.new(cross.X, y, cross.Z),
+		Vector3.new(target.X, y, cross.Z),
+		Vector3.new(target.X, y, target.Z),
+	}
 end
 
 -- Mueve un modelo en línea recta mirando hacia donde va.
@@ -208,15 +221,16 @@ local function spawnTrash(player, lot)
 end
 
 local function sendTruck(player, lot)
-	local entrance = Vector3.new(roadX, 0.2, lot.ground.Position.Z)
-	local start = Vector3.new(roadX, 0.2, farZ)
+	local path = truckPath(lot)
 	local truck = Models.truck()
-	truck:PivotTo(CFrame.lookAt(start, entrance))
+	truck:PivotTo(CFrame.lookAt(path[1], path[2]))
 	truck.Parent = workspace
 	lot.truck = truck
 	notify(player, "🚛 El camión está en camino a tu lote.")
 
-	drive(truck, start, entrance)
+	for i = 2, #path do
+		drive(truck, path[i - 1], path[i])
+	end
 	if lot.owner ~= player then
 		return -- el jugador se fue mientras el camión venía
 	end
@@ -227,7 +241,9 @@ local function sendTruck(player, lot)
 	end
 	notify(player, ("El camión dejó %d objetos en tu lote."):format(amount))
 	task.wait(1)
-	drive(truck, entrance, start)
+	for i = #path, 2, -1 do
+		drive(truck, path[i], path[i - 1])
+	end
 	truck:Destroy()
 	lot.truck = nil
 end
@@ -255,8 +271,8 @@ local function assignLot(player)
 			lot.folder.Name = "Basura_" .. lot.model.Name
 			lot.folder.Parent = workspace
 			state[player].lot = lot
-			setKioskText(lot, "📦 Lote de " .. player.DisplayName)
-			return notify(player, "Tu lote es el " .. lot.model.Name .. ". Pedí un camión en el cartel naranja.")
+			setLotText(lot, player)
+			return notify(player, "Tu lote es el " .. lot.model.Name .. ". Pedí un camión en el poste naranja.")
 		end
 	end
 	notify(player, "No hay lotes libres en este servidor.")
@@ -272,7 +288,7 @@ local function freeLot(lot)
 		lot.truck:Destroy()
 		lot.truck = nil
 	end
-	setKioskText(lot, "📦 Lote libre")
+	setLotText(lot, nil)
 end
 
 ---------------------------------------------------------------- centro de reciclaje

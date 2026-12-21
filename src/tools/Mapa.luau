@@ -1,4 +1,5 @@
--- Arma el mapa en Workspace.Mapa: centro de reciclaje, contenedores, venta, mejoras, camino y lotes.
+-- Arma el mapa en Workspace.Mapa: un predio amurallado con el centro de reciclaje en el medio
+-- (edificio, 4 contenedores, cintas, estación RECICLA), 4 lotes a cada lado, caminos para el camión y árboles.
 -- En Studio se arma con el botón "Armar mapa" del plugin Reciclaje (pestaña Plugins) y queda guardado en el lugar,
 -- para editarlo a mano. El servidor usa el mapa que encuentre por nombre; si no hay ninguno, lo arma al darle Play.
 -- En el juego este módulo vive en ServerStorage; en el plugin, junto a una copia de Shared.
@@ -6,8 +7,21 @@ local Shared = script.Parent:FindFirstChild("Shared") or game:GetService("Replic
 local Items = require(Shared.Items)
 local Models = require(Shared.Models)
 
-local LOT_COUNT = 8 -- un lote por jugador
-local LOT_SIZE = 70
+-- Medidas (en studs). El norte es -Z: ahí está el edificio; la entrada está al sur (+Z).
+local PLAZA_HALF = 40 -- la plaza va de x -40 a 40
+local ROAD_W = 12 -- caminos laterales entre la plaza y los lotes
+local LOT_W, LOT_D, LOT_GAP = 70, 60, 2
+local ROWS = 4 -- lotes por lado
+local HALF_Z = ROWS * LOT_D / 2 + (ROWS - 1) * LOT_GAP / 2 -- 123
+local LOT_X0 = PLAZA_HALF + ROAD_W -- borde interno de los lotes (52)
+local EDGE_X = LOT_X0 + LOT_W -- borde externo (122)
+local CROSS_Z = HALF_Z + 6 -- centro del camino que cruza al sur
+local SOUTH_WALL_Z = HALF_Z + 14
+
+local LOT_COLORS = {
+	Color3.fromRGB(200, 40, 40), Color3.fromRGB(30, 80, 200), Color3.fromRGB(40, 150, 60), Color3.fromRGB(120, 50, 170),
+	Color3.fromRGB(220, 120, 30), Color3.fromRGB(30, 150, 150), Color3.fromRGB(220, 60, 120), Color3.fromRGB(30, 50, 110),
+}
 
 local Mapa = {}
 
@@ -41,6 +55,7 @@ function Mapa.label(parent, text, alwaysOnTop)
 	t.TextStrokeTransparency = 0.3
 	t.Parent = bb
 	bb.Parent = parent
+	return t
 end
 
 function Mapa.prompt(parent, action, object)
@@ -54,6 +69,61 @@ function Mapa.prompt(parent, action, object)
 	return pp
 end
 
+-- Texto pintado sobre una cara de una pieza.
+local function surfaceText(parent, face, text, color)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = face
+	gui.PixelsPerStud = 20
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Text = text
+	t.TextScaled = true
+	t.Font = Enum.Font.GothamBlack
+	t.TextColor3 = color or Color3.new(1, 1, 1)
+	t.Parent = gui
+	gui.Parent = parent
+end
+
+---------------------------------------------------------------- decoración
+
+local GRASS = Color3.fromRGB(95, 165, 65)
+local CONCRETE = Color3.fromRGB(150, 145, 140)
+local WALL = Color3.fromRGB(110, 115, 125)
+local YELLOW = Color3.fromRGB(240, 190, 30)
+local DARK = Color3.fromRGB(45, 45, 50)
+
+-- Muro recto entre dos puntos del piso (alineado a X o a Z), con postes cada tanto.
+local function wall(parent, a, b, height)
+	local mid = (a + b) / 2
+	local len = (b - a).Magnitude
+	local alongX = math.abs(b.X - a.X) > math.abs(b.Z - a.Z)
+	Mapa.part({ Name = "Muro", Size = if alongX then Vector3.new(len, height, 1.5) else Vector3.new(1.5, height, len), Position = Vector3.new(mid.X, height / 2, mid.Z), Color = WALL, Material = Enum.Material.Concrete, Parent = parent })
+	for i = 0, math.floor(len / 20) do
+		local p = a + (b - a).Unit * math.min(i * 20, len)
+		Mapa.part({ Name = "Poste", Size = Vector3.new(2.2, height + 1, 2.2), Position = Vector3.new(p.X, (height + 1) / 2, p.Z), Color = DARK, Material = Enum.Material.Concrete, Parent = parent })
+	end
+end
+
+local function tree(parent, pos, rng)
+	local s = rng:NextNumber(0.8, 1.4)
+	local m = Instance.new("Model")
+	m.Name = "Arbol"
+	Mapa.part({ Name = "Tronco", Shape = Enum.PartType.Cylinder, Size = Vector3.new(5 * s, 1.4 * s, 1.4 * s), CFrame = CFrame.new(pos + Vector3.new(0, 2.5 * s, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(110, 75, 45), Material = Enum.Material.Wood, Parent = m })
+	local leaf = Color3.fromRGB(50, 150, 50):Lerp(Color3.fromRGB(90, 180, 60), rng:NextNumber())
+	for _, o in { Vector3.new(0, 6.5, 0), Vector3.new(1.6, 5.5, 0.8), Vector3.new(-1.4, 5.6, -1) } do
+		Mapa.part({ Name = "Copa", Shape = Enum.PartType.Ball, Size = Vector3.one * 5 * s, Position = pos + o * s, Color = leaf, Material = Enum.Material.Grass, CanCollide = false, Parent = m })
+	end
+	m.Parent = parent
+end
+
+local function rock(parent, pos, rng)
+	local s = rng:NextNumber(1, 3)
+	Mapa.part({ Name = "Roca", Size = Vector3.new(s * 1.3, s, s * 1.1), CFrame = CFrame.new(pos + Vector3.new(0, s / 3, 0)) * CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0, 6), rng:NextNumber(-0.3, 0.3)), Color = Color3.fromRGB(120, 125, 130), Material = Enum.Material.Slate, Parent = parent })
+end
+
+---------------------------------------------------------------- armado
+
 -- Devuelve el mapa del lugar, o lo arma si no existe.
 function Mapa.build()
 	local existing = workspace:FindFirstChild("Mapa")
@@ -61,67 +131,178 @@ function Mapa.build()
 		return existing
 	end
 	local part, label, prompt = Mapa.part, Mapa.label, Mapa.prompt
+	local rng = Random.new(42) -- misma decoración cada vez que se arma
 
 	local map = Instance.new("Folder")
 	map.Name = "Mapa"
 
-	if not workspace:FindFirstChild("Baseplate") then
-		part({ Name = "Suelo", Size = Vector3.new(512, 2, 512), Position = Vector3.new(0, -1, 0), Color = Color3.fromRGB(90, 140, 70), Material = Enum.Material.Grass, Parent = map })
-	end
+	-- Pasto general, apenas por encima del Baseplate para que no titile.
+	part({ Name = "Suelo", Size = Vector3.new(600, 2, 600), Position = Vector3.new(0, -0.95, 0), Color = GRASS, Material = Enum.Material.Grass, Parent = map })
 	if not workspace:FindFirstChildWhichIsA("SpawnLocation", true) then
 		local spawn = Instance.new("SpawnLocation")
 		spawn.Anchored = true
 		spawn.Size = Vector3.new(8, 1, 8)
-		spawn.Position = Vector3.new(0, 0.5, 0)
+		spawn.Position = Vector3.new(0, 0.5, 60)
 		spawn.Parent = map
 	end
 
+	------------------------------------------------ caminos y ruta del camión
+	local roads = Instance.new("Folder")
+	roads.Name = "Caminos"
+	roads.Parent = map
+	local asphalt = { Color = Color3.fromRGB(60, 60, 65), Material = Enum.Material.Asphalt, Parent = roads }
+	local function road(name, size, pos)
+		local props = table.clone(asphalt)
+		props.Name, props.Size, props.Position = name, size, pos
+		part(props)
+	end
+	for _, side in { -1, 1 } do
+		road("Lateral", Vector3.new(ROAD_W, 0.2, HALF_Z * 2 + 12), Vector3.new(side * (PLAZA_HALF + ROAD_W / 2), 0.1, 6))
+	end
+	road("Cruce", Vector3.new(LOT_X0 * 2, 0.2, 12), Vector3.new(0, 0.1, CROSS_Z))
+	road("Entrada", Vector3.new(16, 0.2, 110), Vector3.new(0, 0.1, CROSS_Z + 61))
+
+	-- Puntos invisibles por los que pasa el camión: Entrada -> Cruce -> camino lateral -> Parada del lote.
+	local route = Instance.new("Folder")
+	route.Name = "Ruta"
+	route.Parent = map
+	for name, z in { Entrada = CROSS_Z + 110, Cruce = CROSS_Z } do
+		part({ Name = name, Size = Vector3.one, Position = Vector3.new(0, 0.2, z), Transparency = 1, CanCollide = false, CanQuery = false, Parent = route })
+	end
+
+	------------------------------------------------ muro perimetral
+	local walls = Instance.new("Folder")
+	walls.Name = "Muros"
+	walls.Parent = map
+	local nz, sz = -HALF_Z - 2, SOUTH_WALL_Z
+	wall(walls, Vector3.new(-EDGE_X - 1, 0, nz), Vector3.new(EDGE_X + 1, 0, nz), 5)
+	wall(walls, Vector3.new(-EDGE_X - 1, 0, nz), Vector3.new(-EDGE_X - 1, 0, sz), 5)
+	wall(walls, Vector3.new(EDGE_X + 1, 0, nz), Vector3.new(EDGE_X + 1, 0, sz), 5)
+	wall(walls, Vector3.new(-EDGE_X - 1, 0, sz), Vector3.new(-9, 0, sz), 5) -- portón de entrada en el medio
+	wall(walls, Vector3.new(9, 0, sz), Vector3.new(EDGE_X + 1, 0, sz), 5)
+
+	------------------------------------------------ centro de reciclaje
 	local center = Instance.new("Folder")
 	center.Name = "CentroDeReciclaje"
 	center.Parent = map
 
-	part({ Name = "Piso", Size = Vector3.new(64, 0.2, 44), Position = Vector3.new(0, 0.1, -50), Color = Color3.fromRGB(120, 120, 125), Material = Enum.Material.Concrete, Parent = center })
-	local wall = part({ Name = "Pared", Size = Vector3.new(64, 12, 1), Position = Vector3.new(0, 6, -72), Color = Color3.fromRGB(60, 110, 70), Parent = center })
-	label(wall, "♻ Centro de Reciclaje")
+	part({ Name = "Piso", Size = Vector3.new(PLAZA_HALF * 2, 0.2, HALF_Z * 2), Position = Vector3.new(0, 0.1, 0), Color = CONCRETE, Material = Enum.Material.Concrete, Parent = center })
 
-	for i, key in Items.Order do
+	-- Edificio al norte, con el cartel ♻ y el portón.
+	local building = part({ Name = "Edificio", Size = Vector3.new(56, 18, 16), Position = Vector3.new(0, 9, -HALF_Z + 8), Color = Color3.fromRGB(70, 72, 80), Material = Enum.Material.Concrete, Parent = center })
+	local panel = part({ Name = "Panel", Size = Vector3.new(16, 12, 0.5), Position = Vector3.new(0, 11, building.Position.Z + 8.2), Color = Color3.fromRGB(235, 235, 235), Parent = center })
+	surfaceText(panel, Enum.NormalId.Back, "♻", Color3.fromRGB(40, 150, 60))
+	part({ Name = "Porton", Size = Vector3.new(12, 6, 0.5), Position = Vector3.new(0, 3, building.Position.Z + 8.2), Color = Color3.fromRGB(25, 25, 28), Parent = center })
+	for _, x in { -20, 20 } do
+		part({ Name = "Luz", Size = Vector3.new(1, 1, 1), Position = Vector3.new(x, 8, building.Position.Z + 8.5), Color = Color3.fromRGB(255, 220, 140), Material = Enum.Material.Neon, Parent = center })
+	end
+
+	local sell = part({ Name = "Venta", Size = Vector3.new(5, 4, 5), Position = Vector3.new(0, 2, building.Position.Z + 16), Color = Color3.fromRGB(50, 200, 90), Parent = center })
+	label(sell, "💲 Vender")
+	prompt(sell, "Vender clasificado", "Venta en línea")
+
+	-- Contenedores en grilla de 2x2 sobre plataformas con borde amarillo.
+	local binPos = { Plastico = Vector3.new(-16, 0, -55), Vidrio = Vector3.new(16, 0, -55), Metal = Vector3.new(-16, 0, -5), Carton = Vector3.new(16, 0, -5) }
+	for _, key in Items.Order do
 		local info = Items.Types[key]
+		local pos = binPos[key]
+		part({ Name = "Plataforma_" .. key, Size = Vector3.new(11, 0.3, 11), Position = pos + Vector3.new(0, 0.35, 0), Color = YELLOW, Material = Enum.Material.DiamondPlate, Parent = center })
+		part({ Name = "PlataformaCentro_" .. key, Size = Vector3.new(9, 0.32, 9), Position = pos + Vector3.new(0, 0.36, 0), Color = DARK, Material = Enum.Material.DiamondPlate, Parent = center })
 		local model, body = Models.bin(key, info)
-		model:PivotTo(CFrame.new(-27 + i * 11, 0.2, -62))
+		model:PivotTo(CFrame.new(pos + Vector3.new(0, 0.52, 0)))
 		model.Parent = center
 		label(body, info.label)
 		prompt(body, "Tirar siguiente", "Contenedor de " .. info.label)
 	end
 
-	local sell = part({ Name = "Venta", Size = Vector3.new(5, 4, 5), Position = Vector3.new(-24, 2, -36), Color = Color3.fromRGB(50, 200, 90), Parent = center })
-	label(sell, "💲 Vender")
-	prompt(sell, "Vender clasificado", "Venta en línea")
+	-- Cintas transportadoras (decorativas) a los costados de los contenedores.
+	for _, x in { -30, 30 } do
+		part({ Name = "Cinta", Size = Vector3.new(3, 1.2, 130), Position = Vector3.new(x, 0.8, -20), Color = DARK, Material = Enum.Material.SmoothPlastic, Parent = center })
+		for _, dx in { -1.8, 1.8 } do
+			part({ Name = "Baranda", Size = Vector3.new(0.4, 1.6, 130), Position = Vector3.new(x + dx, 1, -20), Color = YELLOW, Material = Enum.Material.Metal, Parent = center })
+		end
+	end
 
-	local upgrade = part({ Name = "Mejoras", Size = Vector3.new(5, 4, 5), Position = Vector3.new(12, 2, -36), Color = Color3.fromRGB(60, 120, 220), Parent = center })
+	-- Estación RECICLA al sur, con las mejoras a los costados.
+	local hub = part({ Name = "Recicla", Size = Vector3.new(30, 6, 3), Position = Vector3.new(0, 3, HALF_Z - 18), Color = DARK, Material = Enum.Material.Metal, Parent = center })
+	surfaceText(hub, Enum.NormalId.Back, "♻ RECICLA ♻")
+	surfaceText(hub, Enum.NormalId.Front, "♻ RECICLA ♻")
+	part({ Name = "BaseRecicla", Size = Vector3.new(36, 0.4, 9), Position = Vector3.new(0, 0.3, HALF_Z - 18), Color = YELLOW, Material = Enum.Material.DiamondPlate, Parent = center })
+
+	local upgrade = part({ Name = "Mejoras", Size = Vector3.new(5, 4, 5), Position = Vector3.new(-22, 2, HALF_Z - 30), Color = Color3.fromRGB(60, 120, 220), Parent = center })
 	label(upgrade, "⬆ Mochila más grande")
 	prompt(upgrade, "Mejorar mochila", "Más capacidad")
 
-	local tools = part({ Name = "Herramientas", Size = Vector3.new(5, 4, 5), Position = Vector3.new(24, 2, -36), Color = Color3.fromRGB(230, 120, 40), Parent = center })
+	local tools = part({ Name = "Herramientas", Size = Vector3.new(5, 4, 5), Position = Vector3.new(22, 2, HALF_Z - 30), Color = Color3.fromRGB(230, 120, 40), Parent = center })
 	label(tools, "🔧 Herramientas")
 	prompt(tools, "Mejorar herramienta", "Más alcance")
 
-	-- Camino por donde entra el camión; los lotes quedan a los dos lados.
-	local far = 10 + math.ceil(LOT_COUNT / 2) * (LOT_SIZE + 10) + 60
-	part({ Name = "Camino", Size = Vector3.new(16, 0.2, far), Position = Vector3.new(0, 0.12, far / 2), Color = Color3.fromRGB(55, 55, 60), Material = Enum.Material.Asphalt, Parent = map })
-
+	------------------------------------------------ lotes
 	local lots = Instance.new("Folder")
 	lots.Name = "Lotes"
 	lots.Parent = map
-	for i = 1, LOT_COUNT do
-		local side = if i % 2 == 1 then -1 else 1
-		local z = 10 + math.ceil(i / 2) * (LOT_SIZE + 10)
+	for i = 1, ROWS * 2 do
+		local side = if i <= ROWS then -1 else 1 -- 1 a 4 a la izquierda (oeste), 5 a 8 a la derecha
+		local row = (i - 1) % ROWS
+		local z = -HALF_Z + LOT_D / 2 + row * (LOT_D + LOT_GAP)
+		local x = side * (LOT_X0 + LOT_W / 2)
 		local lot = Instance.new("Model")
 		lot.Name = "Lote" .. i
-		part({ Name = "Terreno", Size = Vector3.new(LOT_SIZE, 0.2, LOT_SIZE), Position = Vector3.new(side * (10 + LOT_SIZE / 2), 0.1, z), Color = Color3.fromRGB(110, 85, 60), Material = Enum.Material.Ground, Parent = lot })
-		local kiosk = part({ Name = "PedirCamion", Size = Vector3.new(2, 5, 2), Position = Vector3.new(side * 12, 2.5, z - LOT_SIZE / 2 + 4), Color = Color3.fromRGB(230, 160, 40), Parent = lot })
-		label(kiosk, "📦 Lote libre")
+
+		part({ Name = "Terreno", Size = Vector3.new(LOT_W, 0.2, LOT_D), Position = Vector3.new(x, 0.1, z), Color = GRASS:Lerp(Color3.new(1, 1, 1), 0.08), Material = Enum.Material.Grass, Parent = lot })
+		part({ Name = "Parada", Size = Vector3.one, Position = Vector3.new(side * (PLAZA_HALF + ROAD_W / 2), 0.2, z), Transparency = 1, CanCollide = false, CanQuery = false, Parent = lot })
+
+		local kiosk = part({ Name = "PedirCamion", Size = Vector3.new(2, 5, 2), Position = Vector3.new(side * (LOT_X0 + 2), 2.5, z - LOT_D / 2 + 5), Color = Color3.fromRGB(230, 160, 40), Parent = lot })
+		label(kiosk, "🚛 Pedir camión")
 		prompt(kiosk, "Pedir camión", "Camión de basura")
+
+		-- Cartel flotante con el número del lote y su dueño.
+		local tag = part({ Name = "Nombre", Size = Vector3.one, Position = Vector3.new(x, 14, z), Transparency = 1, CanCollide = false, CanQuery = false, Parent = lot })
+		local text = label(tag, "Lote " .. i .. " · libre")
+		local bb = text.Parent
+		bb.Size = UDim2.fromOffset(260, 56)
+		bb.MaxDistance = 400
+		text.BackgroundTransparency = 0
+		text.BackgroundColor3 = LOT_COLORS[i]
+		Instance.new("UICorner").Parent = text
+
+		-- Muros: el lado de afuera y la separación con el lote de al lado. El lado del camino queda abierto.
+		local outer = side * EDGE_X
+		wall(lot, Vector3.new(outer, 0, z - LOT_D / 2), Vector3.new(outer, 0, z + LOT_D / 2), 3)
+		if row < ROWS - 1 then
+			local wz = z + LOT_D / 2 + LOT_GAP / 2
+			wall(lot, Vector3.new(side * LOT_X0, 0, wz), Vector3.new(outer, 0, wz), 3)
+		else
+			wall(lot, Vector3.new(side * LOT_X0, 0, HALF_Z + 1), Vector3.new(outer, 0, HALF_Z + 1), 3)
+		end
+
+		-- Árboles y rocas pegados al muro de afuera, para dejar libre el terreno.
+		for _ = 1, 3 do
+			tree(lot, Vector3.new(outer - side * rng:NextNumber(4, 8), 0.2, z + rng:NextNumber(-LOT_D / 2 + 5, LOT_D / 2 - 5)), rng)
+		end
+		for _ = 1, 4 do
+			rock(lot, Vector3.new(outer - side * rng:NextNumber(3, 14), 0.2, z + rng:NextNumber(-LOT_D / 2 + 3, LOT_D / 2 - 3)), rng)
+		end
 		lot.Parent = lots
+	end
+
+	------------------------------------------------ árboles de afuera
+	local forest = Instance.new("Folder")
+	forest.Name = "Arboles"
+	forest.Parent = map
+	local R = EDGE_X + 14
+	for t = -R, R, 16 do
+		tree(forest, Vector3.new(t + rng:NextNumber(-4, 4), 0, nz - 12 - rng:NextNumber(0, 8)), rng)
+		if math.abs(t) > 20 then
+			tree(forest, Vector3.new(t + rng:NextNumber(-4, 4), 0, sz + 12 + rng:NextNumber(0, 8)), rng)
+		end
+	end
+	for t = nz, sz, 16 do
+		tree(forest, Vector3.new(-R - rng:NextNumber(0, 8), 0, t + rng:NextNumber(-4, 4)), rng)
+		tree(forest, Vector3.new(R + rng:NextNumber(0, 8), 0, t + rng:NextNumber(-4, 4)), rng)
+	end
+	for _ = 1, 10 do
+		rock(forest, Vector3.new(rng:NextNumber(-R, R), 0, sz + rng:NextNumber(10, 40)), rng)
 	end
 
 	map.Parent = workspace
