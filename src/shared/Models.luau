@@ -385,9 +385,9 @@ function Models.shop()
 	add(npc, Vector3.new(1.2, 0.15, 0.7), CFrame.new(0, 5.7, z - 0.8), Color3.fromRGB(40, 140, 70)) -- visera
 
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(160, 36)
+	bb.Size = UDim2.fromScale(4, 1) -- en studs: se achica con la distancia
 	bb.StudsOffset = Vector3.new(0, 1.6, 0)
-	bb.MaxDistance = 60
+	bb.MaxDistance = 50
 	local name = Instance.new("TextLabel")
 	name.Size = UDim2.fromScale(1, 1)
 	name.BackgroundTransparency = 1
