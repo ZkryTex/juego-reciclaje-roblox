@@ -320,4 +320,45 @@ function Mapa.build()
 	return map
 end
 
+
+-- Aplica los cambios nuevos al mapa que ya está en el lugar, SIN rearmarlo: respeta lo que construiste
+-- o borraste a mano. Botón "Aplicar cambios" del plugin. Cada arreglo se puede correr muchas veces.
+-- Cuando cambie algo del mapa, se agrega acá un arreglo nuevo en vez de pedir "Armar mapa".
+function Mapa.patch()
+	local map = workspace:FindFirstChild("Mapa")
+	if not map then
+		return warn("Reciclaje: no hay Workspace.Mapa; usá Armar mapa.")
+	end
+	local changes = 0
+
+	-- 1) Carteles flotantes chicos (tamaño en studs) que se ocultan a 40 studs.
+	for _, bb in map:GetDescendants() do
+		local p = bb.Parent
+		if bb:IsA("BillboardGui") and p:IsA("BasePart") then
+			local inLot = p:FindFirstAncestor("Lotes") ~= nil
+			if bb.Name == "Cartel" then
+				local size = if inLot then Vector2.new(2.5, 0.6) else Vector2.new(4, 0.9)
+				bb.Size = UDim2.fromScale(size.X, size.Y)
+				bb.MaxDistance = 40
+				bb.StudsOffset = Vector3.new(0, p.Size.Y / 2 + 1, 0)
+				changes += 1
+			elseif p.Name == "Head" and p.Parent and p.Parent.Name == "Vendedor" then
+				bb.Size = UDim2.fromScale(2.5, 0.6)
+				bb.MaxDistance = 40
+				changes += 1
+			end
+		end
+	end
+
+	-- 2) Sin carteles con el nombre de cada lote (ahora cada jugador ve solo "Tu lote").
+	for _, d in map:GetDescendants() do
+		if d.Name == "Nombre" and d:IsA("BasePart") and d:FindFirstAncestor("Lotes") then
+			d:Destroy()
+			changes += 1
+		end
+	end
+
+	print("Reciclaje: cambios aplicados al mapa (" .. changes .. " ajustes). Guardá el lugar (Ctrl+S).")
+end
+
 return Mapa

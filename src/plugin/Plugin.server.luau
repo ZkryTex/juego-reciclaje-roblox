@@ -38,19 +38,19 @@ local function button(text, tooltip, action)
 	end)
 end
 
-button("Armar mapa", "Arma Workspace.Mapa. Si ya hay uno, lo guarda como respaldo en ServerStorage.", function()
+button("Armar mapa", "Arma Workspace.Mapa desde cero. El que había se guarda con fecha en ServerStorage.", function()
 	local old = workspace:FindFirstChild("Mapa")
 	if old then
-		local prev = ServerStorage:FindFirstChild("Mapa_respaldo")
-		if prev then
-			prev:Destroy()
-		end
-		old.Name = "Mapa_respaldo"
+		old.Name = "Mapa_respaldo_" .. os.date("%Y-%m-%d_%H-%M-%S") -- un respaldo por vez, nunca se pisan
 		old.Parent = ServerStorage
 	end
 	freshModule("Mapa").build()
 end)
 
-button("Importar modelos", "Descarga los modelos de la Creator Store a ReplicatedStorage.Modelos.", function()
+button("Aplicar cambios", "Actualiza el mapa que ya tenés sin rearmarlo: respeta lo que construiste o borraste.", function()
+	freshModule("Mapa").patch()
+end)
+
+button("Importar modelos", "Crea la carpeta ReplicatedStorage.Basura si falta y suma modelos de la Creator Store.", function()
 	freshModule("Importar")()
 end)
