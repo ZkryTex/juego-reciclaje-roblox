@@ -140,22 +140,18 @@ end
 
 ---------------------------------------------------------------- mochilas
 
--- La mochila cambia según la capacidad: se elige el nivel más alto alcanzado.
+-- Niveles de mochila: se compran en orden en la tienda.
 local BACKPACKS = {
-	{ min = 0, name = "Bolsa de arpillera", size = Vector3.new(1.6, 1.8, 0.9), color = Color3.fromRGB(165, 135, 95), material = Enum.Material.Fabric },
-	{ min = 15, name = "Mochila", size = Vector3.new(1.8, 2, 1), color = Color3.fromRGB(60, 120, 70), material = Enum.Material.Fabric, pocket = true },
-	{ min = 20, name = "Mochila grande", size = Vector3.new(2.1, 2.5, 1.2), color = Color3.fromRGB(50, 80, 150), material = LEATHER, pocket = true, roll = true },
-	{ min = 30, name = "Mochila de expedición", size = Vector3.new(2.3, 3, 1.4), color = Color3.fromRGB(200, 90, 40), material = Enum.Material.Fabric, pocket = true, roll = true, frame = true },
+	{ name = "Bolsa de arpillera", price = 0, capacity = 10, size = Vector3.new(1.6, 1.8, 0.9), color = Color3.fromRGB(165, 135, 95), material = Enum.Material.Fabric },
+	{ name = "Mochila", price = 50, capacity = 15, size = Vector3.new(1.8, 2, 1), color = Color3.fromRGB(60, 120, 70), material = Enum.Material.Fabric, pocket = true },
+	{ name = "Mochila grande", price = 150, capacity = 25, size = Vector3.new(2.1, 2.5, 1.2), color = Color3.fromRGB(50, 80, 150), material = LEATHER, pocket = true, roll = true },
+	{ name = "Mochila de expedición", price = 400, capacity = 40, size = Vector3.new(2.3, 3, 1.4), color = Color3.fromRGB(200, 90, 40), material = Enum.Material.Fabric, pocket = true, roll = true, frame = true },
 }
+Models.BACKPACKS = BACKPACKS
 
--- Devuelve el modelo, su profundidad (para pegarlo a la espalda) y el nombre del nivel.
-function Models.backpack(capacity)
-	local tier = BACKPACKS[1]
-	for _, t in BACKPACKS do
-		if capacity >= t.min then
-			tier = t
-		end
-	end
+-- Devuelve el modelo del nivel, su profundidad (para pegarlo a la espalda) y su nombre.
+function Models.backpack(level)
+	local tier = BACKPACKS[level] or BACKPACKS[1]
 	local s = tier.size
 	local m = newModel("Mochila")
 	add(m, s, CFrame.new(), tier.color, tier.material)
@@ -245,6 +241,109 @@ function Models.truck()
 		t.Parent = gui
 		gui.Parent = box
 	end
+	m.WorldPivot = CFrame.new()
+	return m
+end
+
+---------------------------------------------------------------- tienda
+
+-- Puesto de madera con toldo a rayas y un vendedor detrás del mostrador.
+-- La base queda en y = 0 y el frente (mostrador) mira a -Z. El prompt "HablarTienda" está en el vendedor.
+function Models.shop()
+	local m = newModel("Tienda")
+	local wood, woodDark = Color3.fromRGB(190, 140, 75), Color3.fromRGB(140, 95, 50)
+	local blue, light = Color3.fromRGB(40, 165, 230), Color3.fromRGB(120, 210, 250)
+	local WOOD = Enum.Material.WoodPlanks
+
+	add(m, Vector3.new(14, 0.4, 10), CFrame.new(0, 0.2, 0), woodDark, WOOD) -- piso
+	add(m, Vector3.new(12, 3.5, 2.5), CFrame.new(0, 2.15, -2.5), wood, WOOD) -- mostrador
+	add(m, Vector3.new(12.6, 0.3, 3), CFrame.new(0, 4.05, -2.5), woodDark, Enum.Material.Wood)
+	add(m, Vector3.new(14, 9, 0.6), CFrame.new(0, 4.9, 4.7), wood, WOOD) -- pared de atrás
+	for _, x in { -6.6, 6.6 } do
+		for _, z in { -4.6, 4.6 } do
+			add(m, Vector3.new(0.8, 9.4, 0.8), CFrame.new(x, 4.9, z), woodDark, Enum.Material.Wood) -- postes
+		end
+	end
+
+	-- Toldo a rayas, inclinado hacia adelante, con el borde de color.
+	for i = 0, 7 do
+		local x = -6.125 + i * 1.75
+		local c = if i % 2 == 0 then blue else light
+		add(m, Vector3.new(1.75, 0.3, 11), CFrame.new(x, 9.8, 0) * CFrame.Angles(math.rad(-12), 0, 0), c, Enum.Material.Fabric)
+		add(m, Vector3.new(1.75, 0.9, 0.3), CFrame.new(x, 8.4, -5.5), c, Enum.Material.Fabric)
+	end
+
+	-- Cartel "TIENDA" arriba del toldo.
+	local sign = add(m, Vector3.new(9, 2.4, 0.5), CFrame.new(0, 12.4, -3), woodDark, WOOD)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Front
+	gui.PixelsPerStud = 30
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Text = "TIENDA"
+	t.TextScaled = true
+	t.Font = Enum.Font.FredokaOne
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.Parent = gui
+	gui.Parent = sign
+
+	-- Estantes con mercadería en la pared de atrás.
+	for _, y in { 4.5, 7 } do
+		add(m, Vector3.new(12, 0.3, 1.2), CFrame.new(0, y, 3.9), woodDark, Enum.Material.Wood)
+		for i = -2, 2 do
+			local c = ({ Color3.fromRGB(220, 70, 60), Color3.fromRGB(240, 200, 40), Color3.fromRGB(60, 160, 80), Color3.fromRGB(60, 120, 220), Color3.fromRGB(230, 130, 40) })[i + 3]
+			add(m, Vector3.new(1, 1, 0.8), CFrame.new(i * 2.3, y + 0.65, 3.9), c)
+		end
+	end
+
+	-- Vendedor (hecho con piezas), mirando hacia el mostrador.
+	local npc = newModel("Vendedor")
+	local skin, shirt, pants = Color3.fromRGB(235, 190, 150), Color3.fromRGB(240, 240, 235), Color3.fromRGB(50, 60, 90)
+	local z = 1.2
+	for _, x in { -0.5, 0.5 } do
+		add(npc, Vector3.new(0.95, 2, 1), CFrame.new(x, 1.4, z), pants)
+	end
+	local torso = add(npc, Vector3.new(2, 2, 1), CFrame.new(0, 3.4, z), shirt)
+	torso.Name = "Torso"
+	add(npc, Vector3.new(1.6, 1.7, 0.1), CFrame.new(0, 3.3, z - 0.55), Color3.fromRGB(40, 140, 70), Enum.Material.Fabric) -- delantal
+	for _, x in { -1.5, 1.5 } do
+		add(npc, Vector3.new(0.95, 2, 1), CFrame.new(x, 3.4, z), skin)
+	end
+	local head = add(npc, Vector3.new(1.3, 1.3, 1.3), CFrame.new(0, 5.05, z), skin)
+	head.Name = "Head"
+	local face = Instance.new("Decal")
+	face.Face = Enum.NormalId.Front
+	face.Texture = "rbxasset://textures/face.png"
+	face.Parent = head
+	cyl(npc, 0.5, 1.4, Vector3.new(0, 5.9, z), Color3.fromRGB(40, 140, 70)) -- gorra
+	add(npc, Vector3.new(1.2, 0.15, 0.7), CFrame.new(0, 5.7, z - 0.8), Color3.fromRGB(40, 140, 70)) -- visera
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(160, 36)
+	bb.StudsOffset = Vector3.new(0, 1.6, 0)
+	bb.MaxDistance = 60
+	local name = Instance.new("TextLabel")
+	name.Size = UDim2.fromScale(1, 1)
+	name.BackgroundTransparency = 1
+	name.Text = "Vendedor"
+	name.TextScaled = true
+	name.Font = Enum.Font.FredokaOne
+	name.TextColor3 = Color3.fromRGB(255, 220, 90)
+	name.TextStrokeTransparency = 0.2
+	name.Parent = bb
+	bb.Parent = head
+
+	local pp = Instance.new("ProximityPrompt")
+	pp.Name = "HablarTienda"
+	pp.ActionText = "Hablar"
+	pp.ObjectText = "Vendedor"
+	pp.HoldDuration = 0
+	pp.RequiresLineOfSight = false
+	pp.MaxActivationDistance = 12
+	pp.Parent = torso
+	npc.Parent = m
+
 	m.WorldPivot = CFrame.new()
 	return m
 end

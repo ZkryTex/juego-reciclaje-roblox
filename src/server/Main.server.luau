@@ -10,8 +10,6 @@ local Models = require(ReplicatedStorage.Shared.Models)
 local Mapa = require(ServerStorage.Mapa)
 local prompt = Mapa.prompt
 
-local START_CAPACITY = 10
-local UPGRADE_STEP = 5
 local TRASH_PER_TRUCK = 25
 local MAX_ON_LOT = 60
 local TRUCK_SPEED = 45
@@ -35,7 +33,7 @@ end
 
 ---------------------------------------------------------------- estado de jugadores
 
-local state = {} -- player -> { bag, capacity, tool, sorted, money, lot }
+local state = {} -- player -> { bag, pack, capacity, tool, sorted, money, lot }
 
 local function sync(player)
 	local s = state[player]
@@ -43,6 +41,8 @@ local function sync(player)
 	player:SetAttribute("Capacity", s.capacity)
 	player:SetAttribute("NextItem", s.bag[1] and s.bag[1].name or "")
 	player:SetAttribute("ToolName", Models.TOOLS[s.tool].name)
+	player:SetAttribute("ToolLevel", s.tool)
+	player:SetAttribute("PackLevel", s.pack)
 	for _, key in Items.Order do
 		player:SetAttribute("Sorted_" .. key, s.sorted[key])
 	end
@@ -85,7 +85,7 @@ local function equip(player)
 		return
 	end
 	local r15 = hum.RigType == Enum.HumanoidRigType.R15
-	local pack, depth, tierName = Models.backpack(s.capacity)
+	local pack, depth, tierName = Models.backpack(s.pack)
 	player:SetAttribute("BackpackName", tierName)
 	attach(char, if r15 then "UpperTorso" else "Torso", pack, "Mochila", function(torso)
 		return CFrame.new(0, 0, torso.Size.Z / 2 + depth / 2)
@@ -327,42 +327,40 @@ onPrompt("Venta", center:FindFirstChild("Venta"), function(player)
 	sync(player)
 end)
 
-onPrompt("Mejoras", center:FindFirstChild("Mejoras"), function(player)
-	local s = state[player]
-	local cost = (s.capacity - 5) * 10
-	if s.money.Value < cost then
-		return notify(player, ("La mejora cuesta $%d."):format(cost))
-	end
-	s.money.Value -= cost
-	s.capacity += UPGRADE_STEP
-	sync(player)
-	equip(player)
-	notify(player, ("¡Mochila mejorada! %s, capacidad %d"):format(player:GetAttribute("BackpackName") or "", s.capacity))
-end)
+-- Tienda: el panel (cliente) pide comprar el siguiente nivel de herramienta ("tool") o de mochila ("pack").
+local buyRemote = Instance.new("RemoteFunction")
+buyRemote.Name = "Comprar"
+buyRemote.Parent = ReplicatedStorage
 
-onPrompt("Herramientas", center:FindFirstChild("Herramientas"), function(player)
+buyRemote.OnServerInvoke = function(player, kind)
 	local s = state[player]
-	local nextTool = Models.TOOLS[s.tool + 1]
-	if not nextTool then
-		return notify(player, "Ya tenés la mejor herramienta.")
+	local list = if kind == "tool" then Models.TOOLS elseif kind == "pack" then Models.BACKPACKS else nil
+	if not s or not list then
+		return false, "No se pudo comprar."
 	end
-	if s.money.Value < nextTool.price then
-		return notify(player, ("%s cuesta $%d."):format(nextTool.name, nextTool.price))
+	local nextTier = list[s[kind] + 1]
+	if not nextTier then
+		return false, "Ya tenés el mejor nivel."
 	end
-	s.money.Value -= nextTool.price
-	s.tool += 1
-	-- Los objetos que ya están en el lote toman el nuevo alcance.
-	if s.lot and s.lot.folder then
+	if s.money.Value < nextTier.price then
+		return false, ("Te faltan $%d para %s."):format(nextTier.price - s.money.Value, nextTier.name)
+	end
+	s.money.Value -= nextTier.price
+	s[kind] += 1
+	if kind == "pack" then
+		s.capacity = nextTier.capacity
+	elseif s.lot and s.lot.folder then
+		-- Los objetos que ya están en el lote toman el nuevo alcance.
 		for _, pp in s.lot.folder:GetDescendants() do
 			if pp:IsA("ProximityPrompt") then
-				pp.MaxActivationDistance = nextTool.range
+				pp.MaxActivationDistance = nextTier.range
 			end
 		end
 	end
 	sync(player)
 	equip(player)
-	notify(player, ("¡Nueva herramienta: %s! Alcance %d, junta %d por vez"):format(nextTool.name, nextTool.range, nextTool.grab))
-end)
+	return true, "¡Compraste " .. nextTier.name .. "!"
+end
 
 ---------------------------------------------------------------- entrada/salida
 
@@ -378,7 +376,7 @@ local function onPlayerAdded(player)
 	for _, key in Items.Order do
 		sorted[key] = 0
 	end
-	state[player] = { bag = {}, capacity = START_CAPACITY, tool = 1, sorted = sorted, money = money }
+	state[player] = { bag = {}, pack = 1, capacity = Models.BACKPACKS[1].capacity, tool = 1, sorted = sorted, money = money }
 	sync(player)
 	assignLot(player)
 

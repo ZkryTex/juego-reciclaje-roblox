@@ -7,6 +7,7 @@ local player = Players.LocalPlayer
 local gui = Instance.new("ScreenGui")
 gui.Name = "Hud"
 gui.ResetOnSpawn = false
+gui.DisplayOrder = 10 -- los avisos quedan por encima de la tienda
 gui.Parent = player:WaitForChild("PlayerGui")
 
 local panel = Instance.new("Frame")

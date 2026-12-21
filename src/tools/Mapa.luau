@@ -229,13 +229,10 @@ function Mapa.build()
 	surfaceText(hub, Enum.NormalId.Front, "♻ RECICLA ♻")
 	part({ Name = "BaseRecicla", Size = Vector3.new(36, 0.4, 9), Position = Vector3.new(0, 0.3, HALF_Z - 18), Color = YELLOW, Material = Enum.Material.DiamondPlate, Parent = center })
 
-	local upgrade = part({ Name = "Mejoras", Size = Vector3.new(5, 4, 5), Position = Vector3.new(-22, 2, HALF_Z - 30), Color = Color3.fromRGB(60, 120, 220), Parent = center })
-	label(upgrade, "⬆ Mochila más grande")
-	prompt(upgrade, "Mejorar mochila", "Más capacidad")
-
-	local tools = part({ Name = "Herramientas", Size = Vector3.new(5, 4, 5), Position = Vector3.new(22, 2, HALF_Z - 30), Color = Color3.fromRGB(230, 120, 40), Parent = center })
-	label(tools, "🔧 Herramientas")
-	prompt(tools, "Mejorar herramienta", "Más alcance")
+	-- Tienda con vendedor (herramientas y mochilas), al lado de la estación RECICLA, mirando hacia la plaza.
+	local shop = Models.shop()
+	shop:PivotTo(CFrame.new(-24, 0.2, HALF_Z - 38))
+	shop.Parent = center
 
 	------------------------------------------------ lotes
 	local lots = Instance.new("Folder")
