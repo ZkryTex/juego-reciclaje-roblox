@@ -6,6 +6,8 @@
 -- decide en qué contenedor va. Para agregar uno, se arrastra a la subcarpeta; para cambiarlo, se reemplaza.
 -- Al aparecer se le borran los scripts, se ancla y se escala para que su lado más largo mida
 -- el atributo "Tamano" (número, opcional; si no está, 2.5 studs).
+-- Atributo "Valor" (número, opcional): lo que paga ese objeto; si no está, el precio de su material.
+-- Además, cada objeto que aparece puede salir Raro o Épico (RARITIES): más grande, con partículas y paga más.
 -- Si la carpeta no existe, se arma con los 40 ejemplos de DEFAULTS (10 por material).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Models = require(script.Parent.Models)
@@ -22,6 +24,31 @@ local Items = {
 		Carton = { label = "Cartón", price = 2, color = Color3.fromRGB(170, 120, 70), material = Enum.Material.SmoothPlastic },
 	},
 }
+
+-- Rarezas: chance (en %), multiplicador del pago y del tamaño, y color de las partículas.
+Items.RARITIES = {
+	{ name = "Común", chance = 85, mult = 1, scale = 1 },
+	{ name = "Rara", chance = 12, mult = 3, scale = 1.3, color = Color3.fromRGB(80, 170, 255) },
+	{ name = "Épica", chance = 3, mult = 8, scale = 1.6, color = Color3.fromRGB(255, 200, 40) },
+}
+
+-- Elige una rareza al azar según las chances. Devuelve su índice en RARITIES.
+function Items.rollRarity()
+	local roll = math.random() * 100
+	for i, r in Items.RARITIES do
+		roll -= r.chance
+		if roll < 0 then
+			return i
+		end
+	end
+	return 1
+end
+
+-- Lo que paga un objeto de esta entrada con esta rareza.
+function Items.value(entry, rarity)
+	local base = entry.template:GetAttribute("Valor") or Items.Types[entry.type].price
+	return base * Items.RARITIES[rarity or 1].mult
+end
 
 local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
@@ -125,7 +152,8 @@ function Items.find(typeKey, name)
 end
 
 -- Crea una copia lista para usar: sin scripts, anclada, sin colisión y del tamaño indicado.
-function Items.build(entry)
+-- Con rarity > 1 sale más grande y con partículas (y luz si es épica).
+function Items.build(entry, rarity)
 	local copy = entry.template:Clone()
 	local m = copy
 	if copy:IsA("BasePart") then
@@ -143,12 +171,39 @@ function Items.build(entry)
 	end
 	local cf, size = m:GetBoundingBox()
 	local longest = math.max(size.X, size.Y, size.Z)
-	local target = entry.template:GetAttribute("Tamano") or DEFAULT_SIZE
+	local r = Items.RARITIES[rarity or 1]
+	local target = (entry.template:GetAttribute("Tamano") or DEFAULT_SIZE) * r.scale
 	if longest > 0 and math.abs(longest - target) > 0.01 then
 		m:ScaleTo(m:GetScale() * target / longest)
 		cf = m:GetBoundingBox()
 	end
 	m.WorldPivot = cf
+
+	if r.color then
+		local center = Instance.new("Part")
+		center.Name = "Brillo"
+		center.Size = Vector3.one * 0.2
+		center.Transparency = 1
+		center.Anchored, center.CanCollide, center.CanQuery = true, false, false
+		center.CFrame = cf
+		local fx = Instance.new("ParticleEmitter")
+		fx.Color = ColorSequence.new(r.color)
+		fx.LightEmission = 1
+		fx.Size = NumberSequence.new(0.4, 0)
+		fx.Lifetime = NumberRange.new(0.8, 1.4)
+		fx.Rate = 6 * r.mult
+		fx.Speed = NumberRange.new(1, 2.5)
+		fx.SpreadAngle = Vector2.new(180, 180)
+		fx.Parent = center
+		if r.mult >= 8 then
+			local light = Instance.new("PointLight")
+			light.Color = r.color
+			light.Range = 8
+			light.Brightness = 2
+			light.Parent = center
+		end
+		center.Parent = m
+	end
 	return m
 end
 

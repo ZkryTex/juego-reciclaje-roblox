@@ -33,8 +33,8 @@ viewport.CurrentCamera = cam
 local preview, previewName
 
 -- Muestra el modelo de la carpeta Basura (subcarpeta typeKey, objeto name).
-local function showItem(typeKey, name)
-	local key = typeKey .. "/" .. name
+local function showItem(typeKey, name, rarity)
+	local key = typeKey .. "/" .. name .. "/" .. rarity
 	if key == previewName then
 		return
 	end
@@ -45,7 +45,7 @@ local function showItem(typeKey, name)
 	end
 	local entry = Items.find(typeKey, name)
 	if entry then
-		preview = Items.build(entry)
+		preview = Items.build(entry, rarity)
 		preview:PivotTo(CFrame.new())
 		preview.Parent = viewport
 		local d = Items.sizeOf(preview).Magnitude * 1.2
@@ -80,8 +80,11 @@ local sortedLabel = line(64)
 local function refresh()
 	bagLabel.Text = ("🎒 %s: %d / %d   🔧 %s"):format(player:GetAttribute("BackpackName") or "Mochila", player:GetAttribute("BagCount") or 0, player:GetAttribute("Capacity") or 0, player:GetAttribute("ToolName") or "Manos")
 	local nextItem = player:GetAttribute("NextItem") or ""
-	nextLabel.Text = "Siguiente: " .. (nextItem ~= "" and nextItem or "—")
-	showItem(player:GetAttribute("NextType") or "", nextItem)
+	local rarity = player:GetAttribute("NextRarity") or 1
+	local r = Items.RARITIES[rarity] or Items.RARITIES[1]
+	local tag = if r.color and nextItem ~= "" then (' <font color="#%s">✨ %s</font>'):format(r.color:ToHex(), r.name) else ""
+	nextLabel.Text = "Siguiente: " .. (nextItem ~= "" and nextItem or "—") .. tag
+	showItem(player:GetAttribute("NextType") or "", nextItem, rarity)
 	local parts = {}
 	for _, key in Items.Order do
 		local info = Items.Types[key]

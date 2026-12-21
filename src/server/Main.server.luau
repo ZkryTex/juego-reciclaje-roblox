@@ -33,7 +33,7 @@ end
 
 ---------------------------------------------------------------- estado de jugadores
 
-local state = {} -- player -> { bag, pack, capacity, tool, sorted, money, lot }
+local state = {} -- player -> { bag, pack, capacity, tool, sorted (cantidad), value (plata), money, lot }
 
 local function sync(player)
 	local s = state[player]
@@ -41,6 +41,7 @@ local function sync(player)
 	player:SetAttribute("Capacity", s.capacity)
 	player:SetAttribute("NextItem", s.bag[1] and s.bag[1].name or "")
 	player:SetAttribute("NextType", s.bag[1] and s.bag[1].type or "")
+	player:SetAttribute("NextRarity", s.bag[1] and s.bag[1].rarity or 1)
 	player:SetAttribute("ToolName", Models.TOOLS[s.tool].name)
 	player:SetAttribute("ToolLevel", s.tool)
 	player:SetAttribute("PackLevel", s.pack)
@@ -190,9 +191,15 @@ local function collect(player, lot, first)
 		end
 	end
 
+	local best = 1
 	for _, m in picked do
-		table.insert(s.bag, { name = m:GetAttribute("TrashName"), type = m:GetAttribute("TrashType") })
+		local rarity = m:GetAttribute("TrashRarity") or 1
+		best = math.max(best, rarity)
+		table.insert(s.bag, { name = m:GetAttribute("TrashName"), type = m:GetAttribute("TrashType"), rarity = rarity, value = m:GetAttribute("TrashValue") })
 		m:Destroy()
+	end
+	if best > 1 then
+		notify(player, ("✨ ¡Encontraste basura %s! Vale x%d."):format(Items.RARITIES[best].name, Items.RARITIES[best].mult))
 	end
 	sync(player)
 	if #picked > 1 then
@@ -206,9 +213,12 @@ local function spawnTrash(player, lot)
 		return warn("La carpeta ReplicatedStorage.Basura no tiene modelos")
 	end
 	local obj = all[math.random(#all)] -- al azar entre toda la basura de todas las subcarpetas
-	local p = Items.build(obj)
+	local rarity = Items.rollRarity()
+	local p = Items.build(obj, rarity)
 	p:SetAttribute("TrashName", obj.name)
 	p:SetAttribute("TrashType", obj.type)
+	p:SetAttribute("TrashRarity", rarity)
+	p:SetAttribute("TrashValue", Items.value(obj, rarity))
 	local g = lot.ground
 	local spread = g.Size - Vector3.new(16, 0, 6) -- margen en los bordes y libre el frente (cestos y poste)
 	local outward = math.sign(g.Position.X) * 5 -- corre la basura hacia el fondo del lote
@@ -238,7 +248,8 @@ local function deposit(player, key)
 	end
 	if item.type == key then
 		s.sorted[key] += 1
-		notify(player, "✔ " .. item.name .. " → " .. info.label)
+		s.value[key] += item.value
+		notify(player, ("✔ %s → %s (+$%d)"):format(item.name, info.label, item.value))
 	else
 		notify(player, ("✘ %s no va en %s. ¡Se perdió!"):format(item.name, info.label))
 	end
@@ -250,8 +261,9 @@ local function payout(player)
 	local s = state[player]
 	local total = 0
 	for _, key in Items.Order do
-		total += s.sorted[key] * Items.Types[key].price
+		total += s.value[key]
 		s.sorted[key] = 0
+		s.value[key] = 0
 	end
 	s.money.Value += total
 	sync(player)
@@ -448,11 +460,12 @@ local function onPlayerAdded(player)
 	money.Parent = leaderstats
 	leaderstats.Parent = player
 
-	local sorted = {}
+	local sorted, value = {}, {}
 	for _, key in Items.Order do
 		sorted[key] = 0
+		value[key] = 0
 	end
-	state[player] = { bag = {}, pack = 1, capacity = Models.BACKPACKS[1].capacity, tool = 1, sorted = sorted, money = money }
+	state[player] = { bag = {}, pack = 1, capacity = Models.BACKPACKS[1].capacity, tool = 1, sorted = sorted, value = value, money = money }
 	sync(player)
 	assignLot(player)
 
