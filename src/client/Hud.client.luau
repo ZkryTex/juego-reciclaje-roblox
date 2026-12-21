@@ -117,3 +117,35 @@ ReplicatedStorage:WaitForChild("Notify").OnClientEvent:Connect(function(msg)
 		end
 	end)
 end)
+
+-- Cartel "Tu lote" sobre el lote propio. Vive en PlayerGui, así que solo lo ve este jugador.
+local lotTag = Instance.new("BillboardGui")
+lotTag.Name = "TuLote"
+lotTag.ResetOnSpawn = false
+lotTag.Size = UDim2.fromScale(8, 2) -- en studs: se achica con la distancia
+lotTag.StudsOffset = Vector3.new(0, 10, 0)
+lotTag.MaxDistance = 400
+lotTag.Enabled = false
+local lotText = Instance.new("TextLabel")
+lotText.Size = UDim2.fromScale(1, 1)
+lotText.BackgroundColor3 = Color3.fromRGB(40, 150, 60)
+lotText.Text = "⭐ Tu lote"
+lotText.TextScaled = true
+lotText.Font = Enum.Font.FredokaOne
+lotText.TextColor3 = Color3.new(1, 1, 1)
+lotText.Parent = lotTag
+Instance.new("UICorner").Parent = lotText
+lotTag.Parent = player:WaitForChild("PlayerGui")
+
+local function showLot()
+	local name = player:GetAttribute("LotName")
+	lotTag.Enabled = false
+	if not name then
+		return
+	end
+	local lot = workspace:WaitForChild("Mapa"):WaitForChild("Lotes"):WaitForChild(name, 10)
+	lotTag.Adornee = lot and lot:WaitForChild("Terreno", 10)
+	lotTag.Enabled = lotTag.Adornee ~= nil
+end
+player:GetAttributeChangedSignal("LotName"):Connect(showLot)
+task.spawn(showLot)

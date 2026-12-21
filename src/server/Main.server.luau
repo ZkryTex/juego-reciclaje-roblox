@@ -125,16 +125,6 @@ table.sort(lots, function(a, b)
 	return (tonumber(a.model.Name:match("%d+")) or 0) < (tonumber(b.model.Name:match("%d+")) or 0)
 end)
 
--- Cartel flotante del lote (pieza "Nombre"), con el número y el dueño.
-local function setLotText(lot, owner)
-	local tag = lot.model:FindFirstChild("Nombre")
-	local textLabel = tag and tag:FindFirstChildWhichIsA("TextLabel", true)
-	if textLabel then
-		local n = lot.model.Name:match("%d+") or "?"
-		textLabel.Text = "Lote " .. n .. " · " .. (if owner then owner.DisplayName else "libre")
-	end
-end
-
 -- Recorrido del camión hasta el lote: Ruta.Entrada -> Ruta.Cruce -> camino lateral -> Parada del lote.
 local function truckPath(lot)
 	local stop = lot.model:FindFirstChild("Parada")
@@ -374,7 +364,7 @@ local function assignLot(player)
 			lot.folder.Name = "Basura_" .. lot.model.Name
 			lot.folder.Parent = workspace
 			state[player].lot = lot
-			setLotText(lot, player)
+			player:SetAttribute("LotName", lot.model.Name) -- el cliente marca "Tu lote" solo para este jugador
 			sync(player)
 			return notify(player, "Tu lote es el " .. lot.model.Name .. ". Pedí basura en el poste naranja (E).")
 		end
@@ -392,7 +382,6 @@ local function freeLot(lot)
 		lot.truck:Destroy()
 		lot.truck = nil
 	end
-	setLotText(lot, nil)
 	for key, text in lot.binLabels do
 		if text then
 			text.Text = Items.Types[key].label .. " · 0"

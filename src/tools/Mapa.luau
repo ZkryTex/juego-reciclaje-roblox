@@ -23,11 +23,6 @@ local EDGE_X = LOT_X1 + OUTER_SPACE -- muro perimetral (150)
 local CROSS_Z = HALF_Z + 6 -- centro del camino que cruza al sur
 local SOUTH_WALL_Z = HALF_Z + 14
 
-local LOT_COLORS = {
-	Color3.fromRGB(200, 40, 40), Color3.fromRGB(30, 80, 200), Color3.fromRGB(40, 150, 60), Color3.fromRGB(120, 50, 170),
-	Color3.fromRGB(220, 120, 30), Color3.fromRGB(30, 150, 150), Color3.fromRGB(220, 60, 120), Color3.fromRGB(30, 50, 110),
-}
-
 local Mapa = {}
 
 function Mapa.part(props)
@@ -44,15 +39,15 @@ function Mapa.part(props)
 	return p
 end
 
--- Cartel flotante. El tamaño va en studs (size, por defecto 8x1.8), así se achica con la distancia
+-- Cartel flotante. El tamaño va en studs (size, por defecto 4x0.9), así se achica con la distancia
 -- como cualquier objeto, y deja de verse más allá de MaxDistance.
 function Mapa.label(parent, text, alwaysOnTop, size)
-	size = size or Vector2.new(8, 1.8)
+	size = size or Vector2.new(4, 0.9)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "Cartel"
 	bb.Size = UDim2.fromScale(size.X, size.Y)
-	bb.MaxDistance = 70
-	bb.StudsOffset = Vector3.new(0, parent.Size.Y / 2 + 2, 0)
+	bb.MaxDistance = 40
+	bb.StudsOffset = Vector3.new(0, parent.Size.Y / 2 + 1, 0)
 	bb.AlwaysOnTop = alwaysOnTop or false
 	local t = Instance.new("TextLabel")
 	t.Size = UDim2.fromScale(1, 1)
@@ -261,7 +256,7 @@ function Mapa.build()
 
 		-- Poste del camión con dos pedidos: traer basura (E) y retirar lo clasificado de los cestos (R).
 		local kiosk = part({ Name = "PedirCamion", Size = Vector3.new(2, 5, 2), Position = Vector3.new(side * (LOT_X0 + 2), 2.5, z - LOT_D / 2 + 5), Color = Color3.fromRGB(230, 160, 40), Parent = lot })
-		label(kiosk, "🚛 Camión", false, Vector2.new(5, 1.2))
+		label(kiosk, "🚛 Camión", false, Vector2.new(2.5, 0.6))
 		prompt(kiosk, "Pedir basura", "Camión").Name = "Pedido"
 		local pickup = prompt(kiosk, "Retirar reciclaje", "Camión")
 		pickup.Name = "Retiro"
@@ -277,17 +272,9 @@ function Mapa.build()
 			bin:ScaleTo(0.6)
 			bin:PivotTo(CFrame.new(side * (LOT_X0 + 4), 0.2, z - 2 + (j - 1) * 5) * CFrame.Angles(0, math.rad(-side * 90), 0))
 			bin.Parent = lot
-			label(body, info.label .. " · 0", false, Vector2.new(5, 1.2))
+			label(body, info.label .. " · 0", false, Vector2.new(2.5, 0.6))
 			prompt(body, "Tirar siguiente", "Cesto de " .. info.label)
 		end
-
-		-- Cartel flotante con el número del lote y su dueño.
-		local tag = part({ Name = "Nombre", Size = Vector3.one, Position = Vector3.new(x, 14, z), Transparency = 1, CanCollide = false, CanQuery = false, Parent = lot })
-		local text = label(tag, "Lote " .. i .. " · libre", false, Vector2.new(18, 4))
-		text.Parent.MaxDistance = 300
-		text.BackgroundTransparency = 0
-		text.BackgroundColor3 = LOT_COLORS[i]
-		Instance.new("UICorner").Parent = text
 
 		-- Muros en el fondo y los costados; el frente (lado del camino) queda abierto.
 		local north, south = z - LOT_D / 2, z + LOT_D / 2
